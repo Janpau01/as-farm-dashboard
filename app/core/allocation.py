@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from app.core.db import borrow_connection, commit_conn, exec_sql, list_tables, read_sql_df, rollback_conn
+from app.core.formatting import safe_float
 
 logger = logging.getLogger(__name__)
 
@@ -67,10 +68,10 @@ def alokasikan_biaya(db_or_conn: Any) -> List[Dict]:
                 kunci = str(r.get("kunci", "SAMA_RATA")).strip().upper()
                 cfg_dict[jb] = {
                     "kunci": kunci,
-                    "bobot_ayam": float(r.get("bobot_ayam", 25.0)),
-                    "bobot_telur": float(r.get("bobot_telur", 25.0)),
-                    "bobot_pakan": float(r.get("bobot_pakan", 25.0)),
-                    "bobot_vitamin": float(r.get("bobot_vitamin", 25.0)),
+                    "bobot_ayam": safe_float(r.get("bobot_ayam"), 25.0),
+                    "bobot_telur": safe_float(r.get("bobot_telur"), 25.0),
+                    "bobot_pakan": safe_float(r.get("bobot_pakan"), 25.0),
+                    "bobot_vitamin": safe_float(r.get("bobot_vitamin"), 25.0),
                 }
 
         # Baca fact_penjualan untuk proporsi pendapatan jika dibutuhkan

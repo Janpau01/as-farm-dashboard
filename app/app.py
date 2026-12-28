@@ -340,7 +340,19 @@ with st.sidebar:
         st.session_state["filter_periode_start"] = None
         st.session_state["filter_periode_end"] = None
         st.session_state["filter_lini"] = []
-        for wk in ("filter_periode_start_sel", "filter_periode_end_sel", "filter_lini_sel", "login_password"):
+        for wk in (
+            "filter_periode_start_sel",
+            "filter_periode_end_sel",
+            "filter_lini_sel",
+            "login_password",
+            "temuan_etl",
+            "etl_summary_msg",
+            "etl_anomali_msg",
+            "pesan_etl",
+            "ada_error_fatal",
+            "konsistensi_laba",
+            "pesan_konsistensi",
+        ):
             if wk in st.session_state:
                 del st.session_state[wk]
         st.rerun()

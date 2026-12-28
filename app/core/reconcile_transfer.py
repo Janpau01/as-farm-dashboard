@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from app.core.db import borrow_connection, commit_conn, exec_sql, fetchall_sql, fetchone_sql, list_tables, read_sql_df, rollback_conn
+from app.core.formatting import safe_float, safe_int
 from app.core.reconcile_stock import hitung_biaya_rata_tertimbang
 
 logger = logging.getLogger(__name__)
@@ -36,8 +37,8 @@ def rekonsiliasi_transfer(db_or_conn: Any) -> List[Dict]:
                 rollback_conn(conn)
                 logger.warning("Gagal membaca parameter pada rekonsiliasi transfer: %s", exc)
 
-        tol_hari = int(float(params.get("toleransi_tanggal_transfer_hari", 1)))
-        tol_qty_persen = float(params.get("toleransi_qty_transfer_persen", 0.0))
+        tol_hari = safe_int(params.get("toleransi_tanggal_transfer_hari"), 1)
+        tol_qty_persen = safe_float(params.get("toleransi_qty_transfer_persen"), 0.0)
 
         # Baca fact_transfer
         if "fact_transfer" in tables:

@@ -2,10 +2,30 @@
 formatting.py — Fungsi pemformatan: Rupiah, tanggal, warna lini, label teks polos (tanpa emoji).
 """
 
-from typing import Optional
+import math
+from typing import Any, Optional
 from app.core.schema import LINI_COLORS
 
 WARNA_LINI = LINI_COLORS
+
+
+def safe_float(val: Any, default: float = 0.0) -> float:
+    """Konversi nilai ke float secara aman (menangani None, NaN, inf, koma, teks)."""
+    if val is None:
+        return default
+    try:
+        s = str(val).strip().replace(",", ".")
+        if not s or s.lower() in ("nan", "none", "nat", "inf", "-inf", "+inf"):
+            return default
+        v = float(s)
+        return v if math.isfinite(v) else default
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def safe_int(val: Any, default: int = 0) -> int:
+    """Konversi nilai ke int secara aman."""
+    return int(round(safe_float(val, float(default))))
 
 
 def get_lini_color(lini: str) -> str:
@@ -18,12 +38,15 @@ def format_rupiah(nilai: Optional[float], prefix: str = "Rp") -> str:
     if nilai is None or (isinstance(nilai, float) and (nilai != nilai)):
         return "-"
     try:
-        nilai_int = int(round(float(nilai)))
+        v = float(nilai)
+        if not math.isfinite(v):
+            return "-"
+        nilai_int = int(round(v))
         negatif = nilai_int < 0
         nilai_abs = abs(nilai_int)
         s = f"{nilai_abs:,}".replace(",", ".")
         return f"-{prefix}{s}" if negatif else f"{prefix}{s}"
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return "-"
 
 
@@ -47,10 +70,10 @@ def format_persen(nilai: Optional[float], desimal: int = 1) -> str:
         return "-"
     try:
         v = float(nilai)
-        if v != v:
+        if not math.isfinite(v):
             return "-"
         return f"{v:.{desimal}f}%".replace(".", ",")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return "-"
 
 
@@ -105,7 +128,7 @@ def singkat_rupiah(nilai: Optional[float]) -> str:
         return "-"
     try:
         v = float(nilai)
-        if v != v:
+        if not math.isfinite(v):
             return "-"
         negatif = v < 0
         v_abs = abs(v)
@@ -118,5 +141,5 @@ def singkat_rupiah(nilai: Optional[float]) -> str:
         else:
             s = f"Rp{v_abs:.0f}"
         return f"-{s}" if negatif else s
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return "-"

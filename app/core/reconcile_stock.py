@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from app.core.db import borrow_connection, commit_conn, exec_sql, fetchone_sql, list_tables, read_sql_df, rollback_conn
+from app.core.formatting import safe_float
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +58,8 @@ def rekonsiliasi_stok(db_or_conn: Any) -> List[Dict]:
                 rollback_conn(conn)
                 logger.warning("Gagal membaca parameter pada rekonsiliasi stok: %s", exc)
 
-        tol_persen = float(params.get("toleransi_stok_persen", 2.0))
-        tol_abs = float(params.get("toleransi_stok_abs_default", 0.0))
+        tol_persen = safe_float(params.get("toleransi_stok_persen"), 2.0)
+        tol_abs = safe_float(params.get("toleransi_stok_abs_default"), 0.0)
 
         # ── ANOMALI JENIS A: SELISIH STOK TEORITIS VS FISIK ──
         if "fact_opname" in tables:

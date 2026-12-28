@@ -9,11 +9,11 @@ import hashlib
 import hmac
 from typing import Any, Dict, Tuple
 
-from app.core.db import _safe_get_secret_section
+from app.core.db import _safe_get_secret_section, is_postgres_mode
 
 _DEV_DEFAULT_USER = "admin"
 _DEV_DEFAULT_NAME = "Pengelola A&S Farm (Mode Lokal)"
-_DEV_DEFAULT_HASH = hashlib.sha256(b"admin123").hexdigest()
+_DEV_DEFAULT_HASH = "240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9"
 
 
 def hash_password(password: str, salt: str = "") -> str:
@@ -80,6 +80,10 @@ def _load_users_map() -> Tuple[Dict[str, Dict[str, str]], bool]:
 
     if users:
         return users, False
+
+    # Fail-closed pada mode cloud/PostgreSQL bila st.secrets['auth'] belum dikonfigurasi
+    if is_postgres_mode():
+        return {}, False
 
     return {
         _DEV_DEFAULT_USER: {

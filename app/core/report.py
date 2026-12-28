@@ -6,9 +6,10 @@ Fungsi di modul ini tidak boleh memanggil Streamlit.
 from __future__ import annotations
 
 import io
+import logging
 import sqlite3
 from pathlib import Path
-from typing import Optional, Union
+from typing import Any, Optional, Set, Union
 
 import pandas as pd
 
@@ -22,7 +23,9 @@ from reportlab.platypus import (
 )
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 
-from app.core.db import read_sql_df
+from app.core.db import borrow_connection, list_tables, read_sql_df, rollback_conn
+
+logger = logging.getLogger(__name__)
 from app.core.formatting import (
     format_persen,
     format_rupiah,
@@ -49,6 +52,24 @@ def _query(db_or_conn: Union[sqlite3.Connection, Path, str], sql: str, params: t
     return read_sql_df(sql, db_or_conn, params=params if params else None)
 
 
+def _safe_query(
+    conn: Any,
+    tables: Set[str],
+    required_table: str,
+    sql: str,
+    params: tuple = (),
+) -> pd.DataFrame:
+    """Jalankan SELECT aman pada koneksi aktif dengan cek tabel & rollback saat error."""
+    if required_table not in tables:
+        return pd.DataFrame()
+    try:
+        return read_sql_df(sql, conn, params=params if params else None)
+    except Exception as exc:
+        rollback_conn(conn)
+        logger.warning("Gagal membaca tabel %s pada laporan: %s", required_table, exc)
+        return pd.DataFrame()
+
+
 # ── ekspor Excel ──────────────────────────────────────────────────────────────
 
 def buat_laporan_excel(db_path: Union[sqlite3.Connection, Path, str]) -> bytes:
@@ -69,18 +90,31 @@ def buat_laporan_excel(db_path: Union[sqlite3.Connection, Path, str]) -> bytes:
     """
     output = io.BytesIO()
 
+    with borrow_connection(db_path) as conn:
+        tables = list_tables(conn)
+        df_laba = _safe_query(
+            conn, tables, "hasil_laba",
+            "SELECT * FROM hasil_laba WHERE skenario='POKOK' ORDER BY periode, lini",
+        )
+        df_anomali = _safe_query(
+            conn, tables, "hasil_anomali",
+            "SELECT jenis, COUNT(*) as jumlah FROM hasil_anomali GROUP BY jenis",
+        )
+        df_all_anomali = _safe_query(
+            conn, tables, "hasil_anomali",
+            "SELECT * FROM hasil_anomali ORDER BY jenis, tingkat DESC",
+        )
+        df_stok = _safe_query(
+            conn, tables, "hasil_anomali",
+            "SELECT * FROM hasil_anomali WHERE jenis='SELISIH_STOK' ORDER BY tingkat DESC, nilai_selisih_rp DESC",
+        )
+        df_transfer = _safe_query(
+            conn, tables, "fact_transfer",
+            "SELECT * FROM fact_transfer ORDER BY tanggal, _row",
+        )
+
     with pd.ExcelWriter(output, engine="openpyxl") as writer:  # type: ignore[attr-defined]
         # --- Sheet Ringkasan ---
-        try:
-            df_laba = _query(
-                db_path,
-                "SELECT * FROM hasil_laba WHERE skenario='POKOK' ORDER BY periode, lini",
-            )
-            df_anomali = _query(db_path, "SELECT jenis, COUNT(*) as jumlah FROM hasil_anomali GROUP BY jenis")
-        except Exception:
-            df_laba = pd.DataFrame()
-            df_anomali = pd.DataFrame()
-
         ringkasan_rows = []
         if not df_laba.empty:
             total_pendapatan = float(df_laba["pendapatan_eksternal"].fillna(0).sum()) if "pendapatan_eksternal" in df_laba.columns else 0.0
@@ -103,39 +137,24 @@ def buat_laporan_excel(db_path: Union[sqlite3.Connection, Path, str]) -> bytes:
         pd.DataFrame(ringkasan_rows).to_excel(writer, sheet_name="Ringkasan", index=False)
 
         # --- Sheet Anomali ---
-        try:
-            df_all_anomali = _query(db_path, "SELECT * FROM hasil_anomali ORDER BY jenis, tingkat DESC")
-            if not df_all_anomali.empty:
-                df_all_anomali = df_all_anomali.copy()
-                if "jenis" in df_all_anomali.columns:
-                    df_all_anomali["jenis"] = df_all_anomali["jenis"].apply(lambda x: label_jenis_anomali(str(x)))
-                if "tingkat" in df_all_anomali.columns:
-                    df_all_anomali["tingkat"] = df_all_anomali["tingkat"].apply(lambda x: label_tingkat(str(x)))
-        except Exception:
-            df_all_anomali = pd.DataFrame()
+        if not df_all_anomali.empty:
+            df_all_anomali = df_all_anomali.copy()
+            if "jenis" in df_all_anomali.columns:
+                df_all_anomali["jenis"] = df_all_anomali["jenis"].apply(lambda x: label_jenis_anomali(str(x)))
+            if "tingkat" in df_all_anomali.columns:
+                df_all_anomali["tingkat"] = df_all_anomali["tingkat"].apply(lambda x: label_tingkat(str(x)))
         df_all_anomali.to_excel(writer, sheet_name="Anomali", index=False)
 
         # --- Sheet Laba_Lini ---
         df_laba.to_excel(writer, sheet_name="Laba_Lini", index=False)
 
         # --- Sheet Selisih_Stok ---
-        try:
-            df_stok = _query(
-                db_path,
-                "SELECT * FROM hasil_anomali WHERE jenis='SELISIH_STOK' ORDER BY tingkat DESC, nilai_selisih_rp DESC",
-            )
-            if not df_stok.empty and "tingkat" in df_stok.columns:
-                df_stok = df_stok.copy()
-                df_stok["tingkat"] = df_stok["tingkat"].apply(lambda x: label_tingkat(str(x)))
-        except Exception:
-            df_stok = pd.DataFrame()
+        if not df_stok.empty and "tingkat" in df_stok.columns:
+            df_stok = df_stok.copy()
+            df_stok["tingkat"] = df_stok["tingkat"].apply(lambda x: label_tingkat(str(x)))
         df_stok.to_excel(writer, sheet_name="Selisih_Stok", index=False)
 
         # --- Sheet Transfer ---
-        try:
-            df_transfer = _query(db_path, "SELECT * FROM fact_transfer ORDER BY tanggal, _row")
-        except Exception:
-            df_transfer = pd.DataFrame()
         df_transfer.to_excel(writer, sheet_name="Transfer", index=False)
 
         # Apply basic styling via openpyxl
@@ -204,23 +223,51 @@ def buat_laporan_pdf(db_path: Union[sqlite3.Connection, Path, str]) -> bytes:
     story.append(HRFlowable(width="100%", thickness=1, color=colors.grey))
     story.append(Spacer(1, 0.3 * cm))
 
+    with borrow_connection(db_path) as conn:
+        tables = list_tables(conn)
+        df_laba = _safe_query(conn, tables, "hasil_laba", "SELECT * FROM hasil_laba WHERE skenario='POKOK'")
+        df_anomali_cnt = _safe_query(conn, tables, "hasil_anomali", "SELECT jenis, COUNT(*) as n FROM hasil_anomali GROUP BY jenis")
+        df_laba_lini = _safe_query(
+            conn, tables, "hasil_laba",
+            """
+            SELECT lini, periode,
+                   SUM(COALESCE(pendapatan_eksternal, 0)) as pendapatan_eksternal,
+                   SUM(COALESCE(laba_rekonsiliasi, 0)) as laba_rekonsiliasi,
+                   SUM(COALESCE(selisih_laba, 0)) as selisih_laba
+            FROM hasil_laba
+            WHERE skenario='POKOK'
+            GROUP BY lini, periode
+            ORDER BY periode, lini
+            """,
+        )
+        df_top_anomali = _safe_query(
+            conn, tables, "hasil_anomali",
+            """
+            SELECT jenis, id_item, keterangan, tingkat, COALESCE(nilai_selisih_rp, nilai_rp, 0) AS nilai_selisih_rp
+            FROM hasil_anomali
+            ORDER BY
+                CASE tingkat WHEN 'TINGGI' THEN 1 WHEN 'SEDANG' THEN 2 ELSE 3 END,
+                COALESCE(nilai_selisih_rp, nilai_rp, 0) DESC
+            LIMIT 10
+            """,
+        )
+
     # -- KPI --
     story.append(Paragraph("Ringkasan KPI", style_subjudul))
 
-    try:
-        df_laba = _query(db_path, "SELECT * FROM hasil_laba WHERE skenario='POKOK'")
+    if not df_laba.empty:
         total_pendapatan = float(df_laba["pendapatan_eksternal"].fillna(0).sum()) if "pendapatan_eksternal" in df_laba.columns else 0.0
         col_laba = "laba_rekonsiliasi" if "laba_rekonsiliasi" in df_laba.columns else "laba_bersih"
         total_laba = float(df_laba[col_laba].fillna(0).sum()) if col_laba in df_laba.columns else 0.0
         margin = (total_laba / total_pendapatan * 100) if total_pendapatan else 0.0
-    except Exception:
+    else:
         total_pendapatan = total_laba = margin = 0.0
 
-    try:
-        df_anomali_cnt = _query(db_path, "SELECT jenis, COUNT(*) as n FROM hasil_anomali GROUP BY jenis")
-        anomali_dict = dict(zip(df_anomali_cnt["jenis"], df_anomali_cnt["n"]))
-    except Exception:
-        anomali_dict = {}
+    anomali_dict = (
+        dict(zip(df_anomali_cnt["jenis"], df_anomali_cnt["n"]))
+        if not df_anomali_cnt.empty
+        else {}
+    )
 
     kpi_data = [
         ["Metrik", "Nilai"],
@@ -246,23 +293,6 @@ def buat_laporan_pdf(db_path: Union[sqlite3.Connection, Path, str]) -> bytes:
 
     # -- Laba Per Lini --
     story.append(Paragraph("Laba Per Lini (Skenario POKOK)", style_subjudul))
-
-    try:
-        df_laba_lini = _query(
-            db_path,
-            """
-            SELECT lini, periode,
-                   SUM(COALESCE(pendapatan_eksternal, 0)) as pendapatan_eksternal,
-                   SUM(COALESCE(laba_rekonsiliasi, 0)) as laba_rekonsiliasi,
-                   SUM(COALESCE(selisih_laba, 0)) as selisih_laba
-            FROM hasil_laba
-            WHERE skenario='POKOK'
-            GROUP BY lini, periode
-            ORDER BY periode, lini
-            """,
-        )
-    except Exception:
-        df_laba_lini = pd.DataFrame()
 
     if not df_laba_lini.empty:
         laba_header = ["Lini", "Bulan", "Penjualan Luar", "Keuntungan Bersih", "Selisih Pemilik"]
@@ -294,21 +324,6 @@ def buat_laporan_pdf(db_path: Union[sqlite3.Connection, Path, str]) -> bytes:
     # -- 10 Anomali Teratas --
     story.append(Paragraph("10 Anomali Teratas", style_subjudul))
 
-    try:
-        df_top_anomali = _query(
-            db_path,
-            """
-            SELECT jenis, id_item, keterangan, tingkat, COALESCE(nilai_selisih_rp, nilai_rp, 0) AS nilai_selisih_rp
-            FROM hasil_anomali
-            ORDER BY
-                CASE tingkat WHEN 'TINGGI' THEN 1 WHEN 'SEDANG' THEN 2 ELSE 3 END,
-                COALESCE(nilai_selisih_rp, nilai_rp, 0) DESC
-            LIMIT 10
-            """,
-        )
-    except Exception:
-        df_top_anomali = pd.DataFrame()
-
     if not df_top_anomali.empty:
         anom_header = ["Jenis Catatan", "Barang", "Keterangan", "Status", "Nilai Selisih"]
         anom_data = [anom_header]
@@ -328,7 +343,7 @@ def buat_laporan_pdf(db_path: Union[sqlite3.Connection, Path, str]) -> bytes:
         anom_table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#FEE2E2")),
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("ALIGN", (5, 0), (5, -1), "RIGHT"),
+            ("ALIGN", (4, 0), (4, -1), "RIGHT"),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#FFF7ED")]),
             ("FONTSIZE", (0, 0), (-1, -1), 7),

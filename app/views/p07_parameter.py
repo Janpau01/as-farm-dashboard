@@ -17,7 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.core.allocation import jalankan_alokasi
 from app.core.db import close_conn, commit_conn, exec_sql, read_sql_df, rollback_conn, write_df
 from app.core.etl import DB_PATH, get_connection
-from app.core.formatting import format_rupiah
+from app.core.formatting import format_rupiah, safe_float, safe_int
 from app.core.profit import jalankan_hitung_laba
 from app.core.reconcile_stock import jalankan_rekonsiliasi_stok
 from app.core.reconcile_transfer import jalankan_rekonsiliasi_transfer
@@ -25,20 +25,36 @@ from app.core.schema import KUNCI_ALOKASI_VALID, PARAMETER_DEFAULT
 from app.core.ui_theme import render_empty_state
 
 
-def _safe_float(val, default: float) -> float:
-    """Konversi nilai parameter ke float secara aman."""
-    if val is None or (isinstance(val, float) and val != val):
-        return default
-    try:
-        s = str(val).strip().replace(",", ".")
-        return float(s) if s and s.lower() != "nan" else default
-    except (TypeError, ValueError):
-        return default
+_safe_float = safe_float
+_safe_int = safe_int
 
 
-def _safe_int(val, default: int) -> int:
-    """Konversi nilai parameter ke int secara aman."""
-    return int(round(_safe_float(val, float(default))))
+def _bersihkan_alokasi_df(df: pd.DataFrame) -> pd.DataFrame:
+    """Saring baris jenis_biaya kosong, hapus duplikat, dan normalkan kolom bobot."""
+    if df is None or df.empty:
+        return pd.DataFrame(
+            columns=["jenis_biaya", "kunci", "bobot_ayam", "bobot_telur", "bobot_pakan", "bobot_vitamin"]
+        )
+    out = df.copy()
+    out["jenis_biaya"] = out["jenis_biaya"].where(out["jenis_biaya"].notna(), "").astype(str).str.strip()
+    out = out[(out["jenis_biaya"] != "") & (out["jenis_biaya"].str.lower() != "nan")].copy()
+    if out.empty:
+        return out
+    out = out.drop_duplicates(subset=["jenis_biaya"], keep="first").reset_index(drop=True)
+    out["kunci"] = (
+        out.get("kunci", pd.Series(["SAMA_RATA"] * len(out)))
+        .where(lambda s: s.notna(), "SAMA_RATA")
+        .astype(str)
+        .str.strip()
+        .str.upper()
+    )
+    out.loc[~out["kunci"].isin(KUNCI_ALOKASI_VALID), "kunci"] = "SAMA_RATA"
+    for c in ("bobot_ayam", "bobot_telur", "bobot_pakan", "bobot_vitamin"):
+        if c not in out.columns:
+            out[c] = 0.0
+        else:
+            out[c] = out[c].apply(lambda v: _safe_float(v, 0.0))
+    return out[["jenis_biaya", "kunci", "bobot_ayam", "bobot_telur", "bobot_pakan", "bobot_vitamin"]]
 
 
 def _simpan_param(param_dict: dict) -> None:
@@ -62,10 +78,12 @@ def _simpan_param(param_dict: dict) -> None:
 
 
 def _simpan_alokasi_config(df: pd.DataFrame) -> None:
+    df_clean = _bersihkan_alokasi_df(df)
     conn = get_connection(DB_PATH)
     try:
         exec_sql(conn, "DELETE FROM alokasi_config")
-        write_df(df, "alokasi_config", conn, if_exists="append")
+        if not df_clean.empty:
+            write_df(df_clean, "alokasi_config", conn, if_exists="append")
         commit_conn(conn)
     except Exception:
         rollback_conn(conn)
@@ -181,9 +199,13 @@ def render(embedded: bool = False):
             columns=["jenis_biaya", "kunci", "bobot_ayam", "bobot_telur", "bobot_pakan", "bobot_vitamin"]
         )
 
-    if not alokasi_edit.empty and "kunci" in alokasi_edit.columns:
-        for _, r in alokasi_edit[alokasi_edit["kunci"] == "MANUAL"].iterrows():
-            total_b = sum(float(r.get(c, 0) or 0) for c in ["bobot_ayam", "bobot_telur", "bobot_pakan", "bobot_vitamin"])
+    alokasi_clean = _bersihkan_alokasi_df(alokasi_edit)
+    if not alokasi_clean.empty and "kunci" in alokasi_clean.columns:
+        for _, r in alokasi_clean[alokasi_clean["kunci"] == "MANUAL"].iterrows():
+            total_b = sum(
+                _safe_float(r.get(c), 0.0)
+                for c in ["bobot_ayam", "bobot_telur", "bobot_pakan", "bobot_vitamin"]
+            )
             if abs(total_b - 100) > 0.1:
                 st.warning(f"Total bobot untuk '{r.get('jenis_biaya', '?')}' saat ini {total_b:.1f}%, harus 100%.")
 
@@ -207,8 +229,7 @@ def render(embedded: bool = False):
         }
         try:
             _simpan_param(param_baru)
-            if not alokasi_edit.empty:
-                _simpan_alokasi_config(alokasi_edit)
+            _simpan_alokasi_config(alokasi_clean)
         except Exception as e:
             st.error(f"Gagal menyimpan pengaturan: {e}")
             return
@@ -241,8 +262,8 @@ def render(embedded: bool = False):
 
     st.markdown("---")
     st.markdown("#### Simulasi Perubahan Keuntungan (Harga Modal vs Harga Pasar)")
+    conn3 = get_connection(DB_PATH)
     try:
-        conn3 = get_connection(DB_PATH)
         laba_pokok = read_sql_df(
             "SELECT lini, SUM(laba_rekonsiliasi) AS laba_pokok FROM hasil_laba WHERE skenario='POKOK' GROUP BY lini",
             conn3,
@@ -251,7 +272,6 @@ def render(embedded: bool = False):
             "SELECT lini, SUM(laba_rekonsiliasi) AS laba_pasar FROM hasil_laba WHERE skenario='PASAR' GROUP BY lini",
             conn3,
         )
-        close_conn(conn3)
 
         if not laba_pokok.empty and not laba_pasar.empty:
             merged = laba_pokok.merge(laba_pasar, on="lini", how="outer").fillna(0)
@@ -274,4 +294,7 @@ def render(embedded: bool = False):
                 hide_index=True,
             )
     except Exception as e:
+        rollback_conn(conn3)
         st.info(f"Data simulasi belum tersedia: {e}")
+    finally:
+        close_conn(conn3)

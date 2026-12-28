@@ -571,6 +571,10 @@ def inject_custom_css() -> None:
             [data-testid="stSidebar"] {{
                 max-width: 82vw !important;
             }}
+            [data-testid="stButtonGroup"],
+            [data-baseweb="button-group"] {{
+                flex-wrap: wrap !important;
+            }}
         }}
 
         /* Tooltip & Popover */

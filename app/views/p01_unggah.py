@@ -38,13 +38,18 @@ def _hapus_data_tersimpan() -> None:
     """Hapus seluruh data tersimpan (Supabase PostgreSQL / SQLite lokal) dan reset state sesi."""
     try:
         reset_db(DB_PATH)
-    except Exception:
-        pass
+    except Exception as exc:
+        st.error(
+            f"Gagal menghapus data tersimpan dari database: {exc}. "
+            "Periksa koneksi database lalu coba lagi."
+        )
+        return
     if not is_postgres_mode(DB_PATH) and DB_PATH.exists():
         try:
             DB_PATH.unlink()
-        except Exception:
-            pass
+        except Exception as exc:
+            st.error(f"Gagal menghapus berkas database lokal: {exc}")
+            return
     st.cache_data.clear()
     st.session_state["data_siap"] = False
     st.session_state["temuan_etl"] = []

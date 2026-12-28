@@ -14,6 +14,7 @@ import pandas as pd
 
 from app.core.allocation import alokasikan_biaya
 from app.core.db import borrow_connection, commit_conn, exec_sql, fetchall_sql, fetchone_sql, list_tables, read_sql_df, rollback_conn
+from app.core.formatting import safe_float
 from app.core.reconcile_stock import hitung_biaya_rata_tertimbang
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ def hitung_laba_per_lini(
                 logger.warning("Gagal membaca tabel param: %s", exc)
 
         hitung_kerugian = str(params.get("hitung_kerugian_selisih_stok", "ya")).strip().lower() == "ya"
-        default_pasar = float(params.get("harga_transfer_pasar_default", 0.0))
+        default_pasar = safe_float(params.get("harga_transfer_pasar_default"), 0.0)
 
         # Pastikan alokasi biaya sudah ada
         alokasikan_biaya(conn)

@@ -66,7 +66,9 @@ class TestAuthSHA256:
     """Uji hashing SHA-256 dan verifikasi kredensial."""
 
     def test_hash_dan_verify_dev_fallback(self) -> None:
-        with patch("app.core.auth._safe_get_secret_section", return_value={}):
+        with patch("app.core.auth._safe_get_secret_section", return_value={}), patch(
+            "app.core.auth.is_postgres_mode", return_value=False
+        ):
             ok, uname, name = verify_credentials("admin", "admin123")
             assert ok is True
             assert uname == "admin"
@@ -182,6 +184,66 @@ class TestPostgresTransactionSafetyDanEmptyStateHTML:
             toggles[0].set_value(True).run()
             assert not at.exception
             assert at.session_state["tema_tampilan"] == "Gelap"
+
+    def test_audit_fixes_empty_sheet_inf_fail_closed_dan_report(self, tmp_path: Path) -> None:
+        import io
+        import sqlite3
+        import pandas as pd
+        from app.core import etl, formatting, report, validator
+
+        # 1. Sheet Cek_Stok_Fisik & Pengaturan_Sistem kosong (header only) lolos validasi_struktur
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf, engine="openpyxl") as w:
+            pd.DataFrame(
+                columns=["Kode_Barang", "Nama_Barang", "Lini_Usaha", "Satuan_Dasar"]
+            ).to_excel(w, sheet_name="Daftar_Barang", index=False)
+            pd.DataFrame(
+                columns=["Tanggal", "Aktivitas", "Nama_Barang", "Jumlah", "Satuan"]
+            ).to_excel(w, sheet_name="Catat_Harian", index=False)
+            pd.DataFrame(
+                columns=["Tanggal", "Keterangan_Biaya", "Nominal_Rp", "Untuk_Lini"]
+            ).to_excel(w, sheet_name="Biaya_Operasional", index=False)
+            pd.DataFrame(
+                columns=["Tanggal_Cek", "Nama_Barang", "Stok_Fisik_Aktual", "Satuan"]
+            ).to_excel(w, sheet_name="Cek_Stok_Fisik", index=False)
+            pd.DataFrame(
+                columns=["Parameter", "Nilai"]
+            ).to_excel(w, sheet_name="Pengaturan_Sistem", index=False)
+
+        sheets = etl.extract(buf.getvalue())
+        hv = validator.validasi_struktur(sheets)
+        assert hv.valid is True, [str(t) for t in hv.temuan]
+
+        # 2. Formatting aman untuk inf / -inf
+        assert formatting.format_rupiah(float("inf")) == "-"
+        assert formatting.format_rupiah(float("-inf")) == "-"
+        assert formatting.format_persen(float("inf")) == "-"
+        assert formatting.singkat_rupiah(float("-inf")) == "-"
+        assert formatting.safe_float("2,5", 0.0) == 2.5
+        assert formatting.safe_float("abc", 1.5) == 1.5
+
+        # 3. Auth fail-closed pada mode PostgreSQL bila [auth] kosong
+        with patch("app.core.auth._safe_get_secret_section", return_value={}), patch(
+            "app.core.auth.is_postgres_mode", return_value=True
+        ):
+            ok, _, _ = verify_credentials("admin", "admin123")
+            assert ok is False
+
+        # 4. Report Excel/PDF aman pada DB parsial tanpa InFailedSqlTransaction
+        db_partial = tmp_path / "partial.db"
+        conn = sqlite3.connect(str(db_partial))
+        conn.execute(
+            "CREATE TABLE hasil_laba (lini TEXT, periode TEXT, skenario TEXT, "
+            "pendapatan_eksternal REAL, laba_rekonsiliasi REAL, selisih_laba REAL)"
+        )
+        conn.execute(
+            "INSERT INTO hasil_laba VALUES ('AYAM', '2024-01', 'POKOK', 100000, 25000, 0)"
+        )
+        conn.commit()
+        xl_bytes = report.buat_laporan_excel(conn)
+        pdf_bytes = report.buat_laporan_pdf(conn)
+        conn.close()
+        assert len(xl_bytes) > 0 and len(pdf_bytes) > 0
 
     def test_get_connection_dan_load_aman_dari_infailed_transaction(self, tmp_path: Path) -> None:
         import sqlite3

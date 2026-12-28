@@ -370,7 +370,11 @@ def _drop_empty_rows(df: pd.DataFrame) -> pd.DataFrame:
 
 def _normalize_sheet_df(df: pd.DataFrame) -> pd.DataFrame:
     """Normalisasi header sheet Excel, menangani baris banner/keterangan di baris pertama."""
+    df = df.copy()
+    if len(df.columns) > 0:
+        df.columns = [str(c).strip() for c in df.columns]
     if df.empty:
+        df.columns = [str(c).strip().lower() for c in df.columns]
         return df
 
     first_col = str(df.columns[0]).strip()
@@ -1033,6 +1037,17 @@ def _write_table_append(
         pk_avail = [c for c in pk_cols if c in df_out.columns]
         if pk_avail:
             df_out = df_out.drop_duplicates(subset=pk_avail, keep="first")
+
+    # Normalisasi kolom integer & bersihkan NaN/pd.NA/inf menjadi None agar aman di PostgreSQL
+    int_cols = {"_row", "_satuan_dikonversi"}
+    for col in df_out.columns:
+        if col in int_cols:
+            s_int = pd.to_numeric(df_out[col], errors="coerce").replace([np.inf, -np.inf], np.nan).round().astype("Int64")
+            df_out[col] = s_int
+        elif pd.api.types.is_float_dtype(df_out[col]) or pd.api.types.is_numeric_dtype(df_out[col]):
+            df_out[col] = df_out[col].replace([np.inf, -np.inf], np.nan)
+
+    df_out = df_out.astype(object).where(pd.notna(df_out), None)
     write_df(df_out, table_name, conn, if_exists="append")
 
 

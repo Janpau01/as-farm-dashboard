@@ -5,6 +5,7 @@ Menyediakan tampilan Perbandingan Laba serta Rincian Transaksi & Biaya.
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -16,12 +17,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.core.db import close_conn, read_sql_df
+from app.core.db import close_conn, list_tables, read_sql_df, rollback_conn
 from app.core.etl import DB_PATH, get_connection
 from app.core.formatting import format_persen, format_rupiah, format_tanggal
 from app.core.schema import WARNA_LINI
 from app.core.ui_theme import apply_plotly_theme, render_empty_state, render_kpi_card
 
+logger = logging.getLogger(__name__)
 LINI_LIST = ["AYAM", "TELUR", "PAKAN", "VITAMIN"]
 
 
@@ -44,14 +46,21 @@ def _load_laba(skenario: str) -> pd.DataFrame:
 def _load_biaya_detail() -> tuple[pd.DataFrame, pd.DataFrame]:
     conn = get_connection(DB_PATH)
     try:
-        try:
-            df_b = read_sql_df("SELECT * FROM fact_biaya ORDER BY tanggal", conn)
-        except Exception:
-            df_b = pd.DataFrame()
-        try:
-            df_al = read_sql_df("SELECT * FROM hasil_alokasi ORDER BY periode, jenis_biaya, lini", conn)
-        except Exception:
-            df_al = pd.DataFrame()
+        tables = list_tables(conn)
+        df_b = pd.DataFrame()
+        df_al = pd.DataFrame()
+        if "fact_biaya" in tables:
+            try:
+                df_b = read_sql_df("SELECT * FROM fact_biaya ORDER BY tanggal", conn)
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal membaca fact_biaya: %s", exc)
+        if "hasil_alokasi" in tables:
+            try:
+                df_al = read_sql_df("SELECT * FROM hasil_alokasi ORDER BY periode, jenis_biaya, lini", conn)
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal membaca hasil_alokasi: %s", exc)
         return df_b, df_al
     finally:
         close_conn(conn)
@@ -152,9 +161,11 @@ def render_perbandingan(embedded: bool = False):
     st.markdown("#### Selisih Catatan Pemilik per Lini")
 
     fig = go.Figure()
+    sl_vals = []
     for _, r in agg_laba.iterrows():
         lini = r["lini"]
         sl = float(r["selisih_laba"]) if pd.notna(r.get("selisih_laba")) else 0.0
+        sl_vals.append(sl)
         fig.add_trace(
             go.Bar(
                 name=lini,
@@ -163,12 +174,24 @@ def render_perbandingan(embedded: bool = False):
                 marker_color=WARNA_LINI.get(lini, "#6B7280"),
                 text=[format_rupiah(sl)],
                 textposition="outside",
+                cliponaxis=False,
                 hovertemplate=f"<b>{lini}</b><br>Selisih: Rp%{{y:,.0f}}<extra></extra>",
             )
         )
+    y_min_sl = min([0.0] + sl_vals)
+    y_max_sl = max([0.0] + sl_vals)
+    span_sl = max(y_max_sl - y_min_sl, 1000.0)
+    pad_sl = span_sl * 0.22
+    y_range_sl = [y_min_sl - pad_sl if y_min_sl < 0 else 0.0, y_max_sl + pad_sl]
+
     fig.add_hline(y=0, line_dash="dot", line_color="#94A3B8")
     apply_plotly_theme(fig, height=360, showlegend=False)
-    fig.update_layout(xaxis_title="Lini Usaha", yaxis_title="Selisih (Rp)", margin=dict(t=25, b=10))
+    fig.update_layout(
+        xaxis_title="Lini Usaha",
+        yaxis_title="Selisih (Rp)",
+        yaxis=dict(range=y_range_sl, automargin=True),
+        margin=dict(l=70, r=20, t=35, b=40),
+    )
     st.plotly_chart(fig, width="stretch", theme=None)
 
 
