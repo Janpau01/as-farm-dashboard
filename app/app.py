@@ -27,7 +27,7 @@ st.set_page_config(
     initial_sidebar_state="expanded" if st.session_state.get("authenticated", False) else "collapsed",
 )
 
-from app.core.auth import has_auth_secrets, verify_credentials
+from app.core.auth import verify_credentials
 from app.core.db import DB_PATH, is_postgres_mode
 from app.core.etl import ambil_daftar_periode, cek_dan_muat_state_sqlite
 from app.core.ui_theme import get_theme_tokens, inject_custom_css
@@ -77,82 +77,114 @@ def init_session() -> None:
 
 
 def render_login_gate() -> None:
-    """Tampilkan gerbang autentikasi terpusat tanpa emoji sebelum dashboard dimuat."""
+    """Tampilkan satu kartu Login terpusat dan minimalis sebelum dashboard dimuat."""
     tok = get_theme_tokens()
+    is_dark = st.session_state.get("tema_tampilan", "Terang") == "Gelap"
+    shadow_css = "0 12px 32px rgba(0, 0, 0, 0.35)" if is_dark else "0 10px 30px rgba(15, 23, 42, 0.08)"
+    input_bg = "#0F172A" if is_dark else "#FFFFFF"
 
-    # Sembunyikan sidebar navigasi sepenuhnya di halaman login
+    # Sembunyikan sidebar & pusatkan satu kartu Login di tengah layar
     st.markdown(
-        """
+        f"""
         <style>
         [data-testid="stSidebar"],
         [data-testid="collapsedControl"],
-        [data-testid="stSidebarCollapsedControl"] {
+        [data-testid="stSidebarCollapsedControl"] {{
             display: none !important;
-        }
+        }}
+        [data-testid="stHeader"] {{
+            background: transparent !important;
+        }}
+        .block-container {{
+            max-width: 448px !important;
+            min-height: calc(100vh - 2rem) !important;
+            margin: 0 auto !important;
+            padding: 1.5rem 1rem !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: center !important;
+        }}
+        [data-testid="stForm"] {{
+            max-width: 416px !important;
+            width: 100% !important;
+            margin: 0 auto !important;
+            background-color: {tok['bg_card']} !important;
+            border: 1px solid {tok['border']} !important;
+            border-radius: 14px !important;
+            padding: 32px 28px 28px 28px !important;
+            box-shadow: {shadow_css} !important;
+        }}
+        [data-testid="stTextInput"] {{
+            margin-bottom: 6px !important;
+        }}
+        [data-testid="stTextInput"] [data-baseweb="input"],
+        [data-testid="stTextInput"] [data-baseweb="base-input"] {{
+            min-height: 44px !important;
+            border-radius: 8px !important;
+            border: 1px solid {tok['border_strong']} !important;
+            background-color: {input_bg} !important;
+        }}
+        [data-testid="stTextInput"] input {{
+            min-height: 42px !important;
+            padding: 8px 12px !important;
+            font-size: 0.94rem !important;
+            color: {tok['text_primary']} !important;
+            background-color: transparent !important;
+        }}
+        [data-testid="stTextInput"] button {{
+            height: 42px !important;
+            color: {tok['text_muted']} !important;
+        }}
+        [data-testid="stTextInput"] svg {{
+            fill: {tok['text_muted']} !important;
+            color: {tok['text_muted']} !important;
+        }}
+        [data-testid="stFormSubmitButton"] {{
+            margin-top: 12px !important;
+        }}
+        [data-testid="stBaseButton-primaryFormSubmit"] {{
+            min-height: 44px !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            font-size: 0.95rem !important;
+        }}
         </style>
         """,
         unsafe_allow_html=True,
     )
 
-    _, col_center, _ = st.columns([1.2, 1.35, 1.2])
-    with col_center:
-        st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
-
-        tema_login = st.segmented_control(
-            "Tema Tampilan",
-            options=["Terang", "Gelap"],
-            default=st.session_state.get("tema_tampilan", "Terang"),
-            key="tema_tampilan_login_widget",
-            width="stretch",
-        )
-        if tema_login in ("Terang", "Gelap") and tema_login != st.session_state.get("tema_tampilan"):
-            st.session_state["tema_tampilan"] = tema_login
-            st.rerun()
-
+    with st.form("login_form", clear_on_submit=False):
         st.markdown(
             f"""
-            <div style="
-                background-color: {tok['bg_card']};
-                border: 1px solid {tok['border']};
-                border-top: 4px solid {tok['accent']};
-                border-radius: 12px;
-                padding: 24px 24px 18px 24px;
-                margin: 12px 0 14px 0;
-                text-align: center;
-            ">
-                <div style="font-size: 1.55rem; font-weight: 800; color: {tok['accent']}; letter-spacing: 0.02em;">
+            <div style="text-align: center; padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid {tok['border']};">
+                <div style="font-size: 1.55rem; font-weight: 800; color: {tok['accent']}; letter-spacing: 0.015em; line-height: 1.2;">
                     A&amp;S Farm
                 </div>
-                <div style="font-size: 0.9rem; color: {tok['text_muted']}; margin-top: 4px;">
+                <div style="font-size: 0.88rem; color: {tok['text_muted']}; margin-top: 5px; font-weight: 500;">
                     Sistem Manajemen &amp; Audit Usaha
                 </div>
+            </div>
+            <div style="font-size: 1.02rem; font-weight: 700; color: {tok['text_primary']}; margin-bottom: 12px;">
+                Masuk ke Dashboard
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        with st.form("login_form", clear_on_submit=False):
-            st.markdown(
-                f"<div style='font-size: 1.05rem; font-weight: 700; color: {tok['text_primary']}; margin-bottom: 8px;'>Masuk ke Dashboard</div>",
-                unsafe_allow_html=True,
-            )
-            username = st.text_input("Username", placeholder="Masukkan username", key="login_username")
-            password = st.text_input("Password", type="password", placeholder="Masukkan password", key="login_password")
-            submit = st.form_submit_button("Masuk", type="primary", width="stretch")
+        username = st.text_input("Username", placeholder="Masukkan username", key="login_username")
+        password = st.text_input("Password", type="password", placeholder="Masukkan password", key="login_password")
+        submit = st.form_submit_button("Masuk", type="primary", width="stretch")
 
-            if submit:
-                ok, canon_user, display_name = verify_credentials(username, password)
-                if ok:
-                    st.session_state["authenticated"] = True
-                    st.session_state["auth_user"] = canon_user
-                    st.session_state["auth_name"] = display_name
-                    st.session_state["_state_bootstrapped"] = False
-                    st.rerun()
-                else:
-                    st.error("Username atau password tidak sesuai. Silakan periksa kembali.")
-
-        if not has_auth_secrets():
-            st.caption("Mode pengembangan lokal aktif (kredensial default: admin / admin123).")
+        if submit:
+            ok, canon_user, display_name = verify_credentials(username, password)
+            if ok:
+                st.session_state["authenticated"] = True
+                st.session_state["auth_user"] = canon_user
+                st.session_state["auth_name"] = display_name
+                st.session_state["_state_bootstrapped"] = False
+                st.rerun()
+            else:
+                st.error("Username atau password tidak sesuai. Silakan periksa kembali.")
 
 
 init_session()

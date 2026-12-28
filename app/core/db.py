@@ -34,15 +34,22 @@ def _safe_get_secret_section(section: str) -> Dict[str, Any]:
     return {}
 
 
+def _normalize_pg_url(url: str) -> str:
+    """Normalisasi awalan URL PostgreSQL agar konsisten memakai driver psycopg (psycopg3)."""
+    clean = str(url or "").strip()
+    for prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://"):
+        if clean.startswith(prefix):
+            return "postgresql+psycopg://" + clean[len(prefix):]
+    return clean
+
+
 def get_database_url() -> Optional[str]:
     """Ambil URL database PostgreSQL/Supabase dari st.secrets['database']['url'] atau env."""
     sec = _safe_get_secret_section("database")
     url = str(sec.get("url", "") or os.environ.get("AS_FARM_DATABASE_URL", "")).strip()
     if not url:
         return None
-    if url.startswith("postgres://"):
-        url = "postgresql://" + url[len("postgres://"):]
-    return url
+    return _normalize_pg_url(url)
 
 
 def _is_default_db_target(db_path: Optional[Union[Path, str]]) -> bool:
@@ -62,26 +69,31 @@ def is_postgres_mode(db_path: Optional[Union[Path, str]] = DB_PATH) -> bool:
 
 def _get_pg_engine(url: str):
     """Bangun atau ambil ulang SQLAlchemy Engine untuk PostgreSQL/Supabase."""
-    if url in _ENGINE_CACHE:
-        return _ENGINE_CACHE[url]
+    norm_url = _normalize_pg_url(url)
+    if norm_url in _ENGINE_CACHE:
+        return _ENGINE_CACHE[norm_url]
     try:
         from sqlalchemy import create_engine
+
+        connect_args: Dict[str, Any] = {
+            # Wajib dinonaktifkan untuk kompatibilitas Supabase Transaction Pooler (port 6543 / PgBouncer)
+            "prepare_threshold": None,
+        }
+        if "sslmode=" not in norm_url and "localhost" not in norm_url and "127.0.0.1" not in norm_url:
+            connect_args["sslmode"] = "require"
+
+        engine = create_engine(
+            norm_url,
+            pool_pre_ping=True,
+            pool_recycle=300,
+            connect_args=connect_args,
+        )
     except ImportError as exc:
         raise RuntimeError(
-            "Package 'sqlalchemy' belum terpasang. Jalankan: pip install sqlalchemy psycopg2-binary"
+            "Package 'sqlalchemy' atau 'psycopg[binary]' belum terpasang. "
+            "Jalankan: pip install sqlalchemy 'psycopg[binary]'"
         ) from exc
-
-    connect_args: Dict[str, Any] = {}
-    if "sslmode=" not in url and "localhost" not in url and "127.0.0.1" not in url:
-        connect_args["sslmode"] = "require"
-
-    engine = create_engine(
-        url,
-        pool_pre_ping=True,
-        pool_recycle=300,
-        connect_args=connect_args,
-    )
-    _ENGINE_CACHE[url] = engine
+    _ENGINE_CACHE[norm_url] = engine
     return engine
 
 

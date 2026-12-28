@@ -448,12 +448,12 @@ def inject_custom_css() -> None:
             color: #F8FAFC !important;
         }}
 
-        /* Form & Kartu Login */
+        /* Form & Input Umum */
         [data-testid="stForm"] {{
             background-color: {tok['bg_card']} !important;
             border: 1px solid {tok['border']} !important;
-            border-radius: 12px !important;
-            padding: 20px !important;
+            border-radius: 14px !important;
+            padding: 24px !important;
         }}
         [data-testid="stTextInput"] input::placeholder {{
             color: {tok['text_muted']} !important;

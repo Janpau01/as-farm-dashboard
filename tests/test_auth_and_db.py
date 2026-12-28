@@ -50,14 +50,16 @@ class TestDualModeDB:
         assert params == {"p0": "PAK001", "p1": "2024-01"}
 
     def test_normalisasi_postgres_url_dan_isolation_tmp_path(self, tmp_path: Path) -> None:
-        with patch(
-            "app.core.db._safe_get_secret_section",
-            return_value={"url": "postgres://user:pass@host.supabase.com:6543/postgres"},
-        ):
-            assert get_database_url() == "postgresql://user:pass@host.supabase.com:6543/postgres"
-            assert is_postgres_mode(DB_PATH) is True
-            # Path khusus pytest tetap memakai SQLite lokal agar tidak menyentuh Supabase
-            assert is_postgres_mode(tmp_path / "unit.db") is False
+        expected = "postgresql+psycopg://user:pass@host.supabase.com:6543/postgres"
+        for raw_prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://", "postgresql+psycopg://"):
+            with patch(
+                "app.core.db._safe_get_secret_section",
+                return_value={"url": f"{raw_prefix}user:pass@host.supabase.com:6543/postgres"},
+            ):
+                assert get_database_url() == expected
+                assert is_postgres_mode(DB_PATH) is True
+                # Path khusus pytest tetap memakai SQLite lokal agar tidak menyentuh Supabase
+                assert is_postgres_mode(tmp_path / "unit.db") is False
 
 
 class TestAuthSHA256:
@@ -100,33 +102,36 @@ class TestLoginDanMenuAppTest:
     """Uji alur Login -> Auto-load -> 4 Menu -> Logout menggunakan Streamlit AppTest."""
 
     def test_login_gate_lalu_masuk_dan_keluar(self) -> None:
-        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=20)
-        at.run()
-        assert not at.exception
-        assert at.session_state["authenticated"] is False
+        with patch("app.core.db._safe_get_secret_section", return_value={}), patch(
+            "app.core.auth._safe_get_secret_section", return_value={}
+        ):
+            at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=20)
+            at.run()
+            assert not at.exception
+            assert at.session_state["authenticated"] is False
 
-        # Login gagal dengan password salah
-        at.text_input(key="login_username").set_value("admin")
-        at.text_input(key="login_password").set_value("salah")
-        at.button[0].click()  # form submit button 'Masuk'
-        at.run()
-        assert not at.exception
-        assert at.session_state["authenticated"] is False
-        assert len(at.error) >= 1
+            # Login gagal dengan password salah
+            at.text_input(key="login_username").set_value("admin")
+            at.text_input(key="login_password").set_value("salah")
+            at.button[0].click()  # form submit button 'Masuk'
+            at.run()
+            assert not at.exception
+            assert at.session_state["authenticated"] is False
+            assert len(at.error) >= 1
 
-        # Login berhasil dengan kredensial valid
-        at.text_input(key="login_username").set_value("admin")
-        at.text_input(key="login_password").set_value("admin123")
-        at.button[0].click()
-        at.run()
-        assert not at.exception
-        assert at.session_state["authenticated"] is True
-        assert at.session_state["data_siap"] is True
+            # Login berhasil dengan kredensial valid
+            at.text_input(key="login_username").set_value("admin")
+            at.text_input(key="login_password").set_value("admin123")
+            at.button[0].click()
+            at.run()
+            assert not at.exception
+            assert at.session_state["authenticated"] is True
+            assert at.session_state["data_siap"] is True
 
-        # Klik tombol Keluar (Logout) di sidebar
-        logout_btns = [b for b in at.sidebar.button if b.label == "Keluar"]
-        assert len(logout_btns) == 1
-        logout_btns[0].click()
-        at.run()
-        assert not at.exception
-        assert at.session_state["authenticated"] is False
+            # Klik tombol Keluar (Logout) di sidebar
+            logout_btns = [b for b in at.sidebar.button if b.label == "Keluar"]
+            assert len(logout_btns) == 1
+            logout_btns[0].click()
+            at.run()
+            assert not at.exception
+            assert at.session_state["authenticated"] is False
