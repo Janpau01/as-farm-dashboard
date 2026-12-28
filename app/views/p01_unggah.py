@@ -17,7 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.core.allocation import jalankan_alokasi
-from app.core.db import close_conn, is_postgres_mode
+from app.core.db import close_conn, is_postgres_mode, rollback_conn
 from app.core.etl import DB_PATH, get_connection, jalankan_etl, reset_db
 from app.core.profit import jalankan_hitung_laba
 from app.core.reconcile_stock import jalankan_rekonsiliasi_stok
@@ -28,7 +28,7 @@ from app.core.schema import (
     SIMPLE_OPTIONAL_SHEETS,
     SIMPLE_REQUIRED_SHEETS,
 )
-from app.core.ui_theme import get_theme_tokens, render_empty_state
+from app.core.ui_theme import clean_html, get_theme_tokens, render_empty_state
 from app.core.validator import deteksi_format_excel
 from app.templates.make_template import buat_template_excel
 from app.templates.make_template_sederhana import buat_template_sederhana_excel
@@ -77,16 +77,14 @@ def render(embedded: bool = False):
     col_tmpl, col_up = st.columns([1, 2])
     with col_tmpl:
         st.markdown(
-            f"""
-            <div class="as-panel">
-                <div style="font-weight: 700; color: {tok['accent']}; margin-bottom: 6px; font-size: 0.95rem;">
-                    Template Excel A&S Farm
+            clean_html(
+                f"""
+                <div class="as-panel">
+                    <div style="font-weight: 700; color: {tok['accent']}; margin-bottom: 6px; font-size: 0.95rem;">Template Excel A&amp;S Farm</div>
+                    <div style="font-size: 0.84rem; color: {tok['text_muted']}; margin-bottom: 12px; line-height: 1.45;"><b>Template Sederhana</b> direkomendasikan untuk catatan harian kandang (4 lembar utama + pilihan dropdown otomatis).</div>
                 </div>
-                <div style="font-size: 0.84rem; color: {tok['text_muted']}; margin-bottom: 12px; line-height: 1.45;">
-                    <b>Template Sederhana</b> direkomendasikan untuk catatan harian kandang (4 lembar utama + pilihan dropdown otomatis).
-                </div>
-            </div>
-            """,
+                """
+            ),
             unsafe_allow_html=True,
         )
         try:
@@ -192,12 +190,14 @@ def render(embedded: bool = False):
 
         with cols[i % n_cols]:
             st.markdown(
-                f"""
-                <div style="background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-left: 3px solid {border_col}; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;">
-                    <div style="font-size: 0.72rem; color: {tok['text_muted']}; font-weight: 700;">{badge}</div>
-                    <div style="font-size: 0.85rem; font-weight: 700; color: {tok['text_primary']}; word-break: break-all;">{nama}</div>
-                </div>
-                """,
+                clean_html(
+                    f"""
+                    <div style="background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-left: 3px solid {border_col}; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;">
+                        <div style="font-size: 0.72rem; color: {tok['text_muted']}; font-weight: 700;">{badge}</div>
+                        <div style="font-size: 0.85rem; font-weight: 700; color: {tok['text_primary']}; word-break: break-all;">{nama}</div>
+                    </div>
+                    """
+                ),
                 unsafe_allow_html=True,
             )
 
@@ -236,42 +236,50 @@ def render(embedded: bool = False):
                 return
 
             progress.progress(25, text="Langkah 2/5: Memeriksa stok fisik...")
+            conn = get_connection(DB_PATH)
             try:
-                conn = get_connection(DB_PATH)
                 n_stok = jalankan_rekonsiliasi_stok(conn)
-                close_conn(conn)
             except Exception as e:
+                rollback_conn(conn)
                 st.warning(f"Pemeriksaan stok terkendala: {e}")
                 n_stok = 0
+            finally:
+                close_conn(conn)
 
             progress.progress(50, text="Langkah 3/5: Mencocokkan pemakaian antar lini...")
+            conn = get_connection(DB_PATH)
             try:
-                conn = get_connection(DB_PATH)
                 n_transfer = jalankan_rekonsiliasi_transfer(conn)
-                close_conn(conn)
             except Exception as e:
+                rollback_conn(conn)
                 st.warning(f"Pencocokan pemakaian antar lini terkendala: {e}")
                 n_transfer = 0
+            finally:
+                close_conn(conn)
 
             progress.progress(70, text="Langkah 4/5: Membagi biaya bersama...")
+            conn = get_connection(DB_PATH)
             try:
-                conn = get_connection(DB_PATH)
                 n_alokasi = jalankan_alokasi(conn)
-                close_conn(conn)
             except Exception as e:
+                rollback_conn(conn)
                 st.warning(f"Pembagian biaya bersama terkendala: {e}")
                 n_alokasi = 0
+            finally:
+                close_conn(conn)
 
             progress.progress(85, text="Langkah 5/5: Menghitung keuntungan per lini...")
+            conn = get_connection(DB_PATH)
             try:
-                conn = get_connection(DB_PATH)
                 konsisten, pesan_k = jalankan_hitung_laba(conn)
-                close_conn(conn)
                 st.session_state["konsistensi_laba"] = konsisten
                 st.session_state["pesan_konsistensi"] = pesan_k
             except Exception as e:
+                rollback_conn(conn)
                 st.warning(f"Perhitungan keuntungan terkendala: {e}")
                 konsisten = True
+            finally:
+                close_conn(conn)
 
             progress.progress(100, text="Selesai.")
             st.cache_data.clear()

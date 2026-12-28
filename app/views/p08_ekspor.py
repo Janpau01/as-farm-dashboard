@@ -50,11 +50,9 @@ def render(embedded: bool = False):
             - **Transfer** — Catatan pemakaian antar lini
             """
         )
+        conn = get_connection(DB_PATH)
         try:
-            conn = get_connection(DB_PATH)
             excel_bytes = ekspor_excel(conn)
-            close_conn(conn)
-
             st.download_button(
                 label="Unduh Laporan Excel (.xlsx)",
                 data=excel_bytes,
@@ -65,6 +63,8 @@ def render(embedded: bool = False):
             )
         except Exception as e:
             st.error(f"Gagal membuat laporan Excel: {e}")
+        finally:
+            close_conn(conn)
 
     with col2:
         st.markdown("#### Laporan PDF (Ringkasan Cetak)")
@@ -76,11 +76,9 @@ def render(embedded: bool = False):
             - **10 Catatan Stok Prioritas** — Daftar barang yang perlu segera dicek
             """
         )
+        conn = get_connection(DB_PATH)
         try:
-            conn = get_connection(DB_PATH)
             pdf_bytes = ekspor_pdf(conn)
-            close_conn(conn)
-
             st.download_button(
                 label="Unduh Laporan PDF (.pdf)",
                 data=pdf_bytes,
@@ -93,11 +91,13 @@ def render(embedded: bool = False):
             st.error("ReportLab belum terpasang. Jalankan: pip install reportlab")
         except Exception as e:
             st.error(f"Gagal membuat laporan PDF: {e}")
+        finally:
+            close_conn(conn)
 
     st.markdown("---")
     with st.expander("Pratinjau Data yang Akan Diekspor"):
+        conn = get_connection(DB_PATH)
         try:
-            conn = get_connection(DB_PATH)
             tab1, tab2, tab3 = st.tabs(["Keuntungan per Lini", "Catatan Stok Bermasalah", "Pemakaian Antar Lini"])
 
             with tab1:
@@ -117,6 +117,7 @@ def render(embedded: bool = False):
             with tab3:
                 df3 = read_sql_df("SELECT * FROM fact_transfer ORDER BY tanggal LIMIT 50", conn)
                 st.dataframe(df3, width="stretch", hide_index=True)
-            close_conn(conn)
         except Exception as e:
             st.warning(f"Pratinjau tidak dapat dimuat: {e}")
+        finally:
+            close_conn(conn)

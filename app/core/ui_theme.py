@@ -532,19 +532,24 @@ def inject_custom_css() -> None:
     )
 
 
+def clean_html(raw_html: str) -> str:
+    """Ratakan setiap baris HTML ke kolom 0 tanpa baris kosong agar tidak terbaca sebagai blok kode Markdown."""
+    return "\n".join(line.lstrip() for line in raw_html.splitlines() if line.strip())
+
+
 def render_kpi_card(col, judul: str, nilai: str, keterangan: str) -> None:
     """Render kartu KPI bersih tanpa emoji."""
+    html = clean_html(
+        f"""
+        <div class="as-kpi-card">
+            <div class="as-kpi-label">{judul}</div>
+            <div class="as-kpi-value">{nilai}</div>
+            <div class="as-kpi-sub">{keterangan}</div>
+        </div>
+        """
+    )
     with col:
-        st.markdown(
-            f"""
-            <div class="as-kpi-card">
-                <div class="as-kpi-label">{judul}</div>
-                <div class="as-kpi-value">{nilai}</div>
-                <div class="as-kpi-sub">{keterangan}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown(html, unsafe_allow_html=True)
 
 
 def render_insight_box(title: str, message: str, badge: Optional[str] = None) -> None:
@@ -557,15 +562,15 @@ def render_insight_box(title: str, message: str, badge: Optional[str] = None) ->
         if badge
         else ""
     )
-    st.markdown(
+    html = clean_html(
         f"""
         <div class="as-insight-box">
             <div class="as-insight-title">{title}{badge_html}</div>
             <p class="as-insight-text">{message}</p>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
+    st.markdown(html, unsafe_allow_html=True)
 
 
 def render_empty_state(
@@ -574,19 +579,16 @@ def render_empty_state(
 ) -> None:
     """Tampilkan panduan 3 langkah ketika data belum tersedia (tanpa emoji)."""
     tok = get_theme_tokens()
-    st.markdown(
+    html = clean_html(
         f"""
         <div style="background-color: {tok['bg_card']}; border: 1px solid {tok['border']}; border-radius: 12px; padding: 32px 24px; text-align: center; margin: 20px 0;">
-            <div style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: {tok['accent']}; margin-bottom: 8px;">
-                [Belum Ada Data]
-            </div>
+            <div style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: {tok['accent']}; margin-bottom: 8px;">[Belum Ada Data]</div>
             <h3 style="color: {tok['text_primary']}; margin-bottom: 8px; font-weight: 700;">{judul}</h3>
             <p style="color: {tok['text_muted']}; max-width: 600px; margin: 0 auto 24px auto; font-size: 0.94rem;">{deskripsi}</p>
-
             <div style="display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; text-align: left; max-width: 780px; margin: 0 auto;">
                 <div style="background: {tok['bg_main']}; border: 1px solid {tok['border']}; border-radius: 10px; padding: 14px 18px; flex: 1; min-width: 210px;">
                     <div style="font-weight: 700; color: {tok['accent']}; margin-bottom: 4px; font-size: 0.85rem;">Langkah 1</div>
-                    <div style="font-size: 0.85rem; color: {tok['text_body']};">Buka menu <b>Kelola Data & Pengaturan</b> lalu unduh Template Excel Sederhana.</div>
+                    <div style="font-size: 0.85rem; color: {tok['text_body']};">Buka menu <b>Kelola Data &amp; Pengaturan</b> lalu unduh Template Excel Sederhana.</div>
                 </div>
                 <div style="background: {tok['bg_main']}; border: 1px solid {tok['border']}; border-radius: 10px; padding: 14px 18px; flex: 1; min-width: 210px;">
                     <div style="font-weight: 700; color: {tok['accent']}; margin-bottom: 4px; font-size: 0.85rem;">Langkah 2</div>
@@ -598,6 +600,6 @@ def render_empty_state(
                 </div>
             </div>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
+    st.markdown(html, unsafe_allow_html=True)

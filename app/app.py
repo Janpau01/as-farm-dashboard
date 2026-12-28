@@ -30,7 +30,7 @@ st.set_page_config(
 from app.core.auth import verify_credentials
 from app.core.db import DB_PATH, is_postgres_mode
 from app.core.etl import ambil_daftar_periode, cek_dan_muat_state_sqlite
-from app.core.ui_theme import get_theme_tokens, inject_custom_css
+from app.core.ui_theme import clean_html, get_theme_tokens, inject_custom_css
 from app.views.menus import (
     render_kelola_data,
     render_laba_biaya,
@@ -155,19 +155,15 @@ def render_login_gate() -> None:
 
     with st.form("login_form", clear_on_submit=False):
         st.markdown(
-            f"""
-            <div style="text-align: center; padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid {tok['border']};">
-                <div style="font-size: 1.55rem; font-weight: 800; color: {tok['accent']}; letter-spacing: 0.015em; line-height: 1.2;">
-                    A&amp;S Farm
+            clean_html(
+                f"""
+                <div style="text-align: center; padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid {tok['border']};">
+                    <div style="font-size: 1.55rem; font-weight: 800; color: {tok['accent']}; letter-spacing: 0.015em; line-height: 1.2;">A&amp;S Farm</div>
+                    <div style="font-size: 0.88rem; color: {tok['text_muted']}; margin-top: 5px; font-weight: 500;">Sistem Manajemen &amp; Audit Usaha</div>
                 </div>
-                <div style="font-size: 0.88rem; color: {tok['text_muted']}; margin-top: 5px; font-weight: 500;">
-                    Sistem Manajemen &amp; Audit Usaha
-                </div>
-            </div>
-            <div style="font-size: 1.02rem; font-weight: 700; color: {tok['text_primary']}; margin-bottom: 12px;">
-                Masuk ke Dashboard
-            </div>
-            """,
+                <div style="font-size: 1.02rem; font-weight: 700; color: {tok['text_primary']}; margin-bottom: 12px;">Masuk ke Dashboard</div>
+                """
+            ),
             unsafe_allow_html=True,
         )
 
@@ -211,16 +207,14 @@ pg = st.navigation(halaman)
 # ─── Sidebar Bersih ──────────────────────────────────────────────────────────
 with st.sidebar:
     st.markdown(
-        f"""
-        <div style="padding: 4px 0 14px 0; border-bottom: 1px solid {tok['border']}; margin-bottom: 14px;">
-            <div style="font-size: 1.35rem; font-weight: 800; color: {tok['accent']}; letter-spacing: 0.02em;">
-                A&amp;S FARM
+        clean_html(
+            f"""
+            <div style="padding: 4px 0 14px 0; border-bottom: 1px solid {tok['border']}; margin-bottom: 14px;">
+                <div style="font-size: 1.35rem; font-weight: 800; color: {tok['accent']}; letter-spacing: 0.02em;">A&amp;S FARM</div>
+                <div style="font-size: 0.8rem; color: {tok['text_muted']}; font-weight: 500; margin-top: 2px;">Sistem Manajemen &amp; Audit Usaha</div>
             </div>
-            <div style="font-size: 0.8rem; color: {tok['text_muted']}; font-weight: 500; margin-top: 2px;">
-                Sistem Manajemen &amp; Audit Usaha
-            </div>
-        </div>
-        """,
+            """
+        ),
         unsafe_allow_html=True,
     )
 
@@ -321,19 +315,15 @@ with st.sidebar:
     auth_name = st.session_state.get("auth_name") or st.session_state.get("auth_user") or "Pengguna"
     auth_user = st.session_state.get("auth_user") or ""
     st.markdown(
-        f"""
-        <div style="padding: 10px 12px; background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-radius: 8px; margin-bottom: 10px;">
-            <div style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: {tok['text_muted']}; letter-spacing: 0.04em;">
-                Pengguna Aktif
+        clean_html(
+            f"""
+            <div style="padding: 10px 12px; background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-radius: 8px; margin-bottom: 10px;">
+                <div style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: {tok['text_muted']}; letter-spacing: 0.04em;">Pengguna Aktif</div>
+                <div style="font-size: 0.88rem; font-weight: 700; color: {tok['text_primary']}; margin-top: 2px;">{auth_name}</div>
+                <div style="font-size: 0.76rem; color: {tok['text_muted']}; margin-top: 2px;">@{auth_user} · {mode_db_label}</div>
             </div>
-            <div style="font-size: 0.88rem; font-weight: 700; color: {tok['text_primary']}; margin-top: 2px;">
-                {auth_name}
-            </div>
-            <div style="font-size: 0.76rem; color: {tok['text_muted']}; margin-top: 2px;">
-                @{auth_user} · {mode_db_label}
-            </div>
-        </div>
-        """,
+            """
+        ),
         unsafe_allow_html=True,
     )
     if st.button("Keluar", key="btn_logout", width="stretch"):

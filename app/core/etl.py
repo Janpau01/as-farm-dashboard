@@ -25,6 +25,7 @@ from app.core.db import (
     get_connection as _db_get_connection,
     is_postgres_mode,
     list_tables,
+    rollback_conn,
     write_df,
 )
 from app.core.schema import (
@@ -46,21 +47,23 @@ def get_connection(db_path: Optional[Union[Path, str]] = DB_PATH):
     """Buat dan kembalikan koneksi ke database aktif (Supabase PostgreSQL atau SQLite lokal)."""
     conn = _db_get_connection(db_path)
     try:
-        ensure_column(conn, "hasil_anomali", "periode", "TEXT")
-        # Backfill kolom periode jika tabel berasal dari skema lama
-        rows_empty = fetchone_sql(
-            conn,
-            "SELECT COUNT(*) FROM hasil_anomali WHERE periode IS NULL OR periode = ''",
-        )
-        if rows_empty and int(rows_empty[0] or 0) > 0:
-            exec_sql(
+        if "hasil_anomali" in list_tables(conn):
+            ensure_column(conn, "hasil_anomali", "periode", "TEXT")
+            # Backfill kolom periode jika tabel berasal dari skema lama
+            rows_empty = fetchone_sql(
                 conn,
-                "UPDATE hasil_anomali SET periode = SUBSTR(COALESCE(periode_awal, ''), 1, 7) "
-                "WHERE periode IS NULL OR periode = ''",
+                "SELECT COUNT(*) FROM hasil_anomali WHERE periode IS NULL OR periode = ''",
             )
-            commit_conn(conn)
-    except Exception:
-        pass
+            if rows_empty and int(rows_empty[0] or 0) > 0:
+                exec_sql(
+                    conn,
+                    "UPDATE hasil_anomali SET periode = SUBSTR(COALESCE(periode_awal, ''), 1, 7) "
+                    "WHERE periode IS NULL OR periode = ''",
+                )
+        commit_conn(conn)
+    except Exception as exc:
+        rollback_conn(conn)
+        logger.warning("Gagal memeriksa/migrasi skema awal tabel hasil_anomali: %s", exc)
     return conn
 
 
@@ -1036,6 +1039,7 @@ def _write_table_append(
 def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> None:
     """Muat seluruh data bersih ke dalam database (Supabase PostgreSQL / SQLite)."""
     conn = get_connection(db_path)
+    tahap = "persiapan koneksi"
     try:
         # Reset skema tabel agar kolom baru (misal kategori di fact_stok) & PK selalu utuh
         for tbl in [
@@ -1044,10 +1048,13 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
             "alokasi_config", "param", "laba_dilaporkan",
             "hasil_anomali", "hasil_laba", "hasil_alokasi",
         ]:
+            tahap = f"hapus tabel lama ({tbl})"
             exec_sql(conn, f"DROP TABLE IF EXISTS {tbl}")
+        tahap = "inisialisasi skema tabel"
         _inisialisasi_tabel(conn)
 
         # 1. dim_item
+        tahap = "muat tabel dim_item"
         df_master = sheets_bersih.get("master_item", pd.DataFrame())
         _write_table_append(
             conn, "dim_item", df_master,
@@ -1056,6 +1063,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 2. dim_lini
+        tahap = "muat tabel dim_lini"
         _write_table_append(
             conn, "dim_lini",
             pd.DataFrame({"lini": sorted(list(JENIS_LINI_VALID))}),
@@ -1063,6 +1071,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 3. konversi_satuan
+        tahap = "muat tabel konversi_satuan"
         df_konv = sheets_bersih.get("konversi_satuan", pd.DataFrame())
         _write_table_append(
             conn, "konversi_satuan", df_konv,
@@ -1071,6 +1080,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 4. fact_stok
+        tahap = "muat tabel fact_stok"
         df_stok = sheets_bersih.get("transaksi_stok", pd.DataFrame())
         _write_table_append(
             conn, "fact_stok", df_stok,
@@ -1082,6 +1092,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 5. fact_transfer
+        tahap = "muat tabel fact_transfer"
         df_trf = sheets_bersih.get("transfer_antar_lini", pd.DataFrame())
         _write_table_append(
             conn, "fact_transfer", df_trf,
@@ -1093,6 +1104,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 6. fact_penjualan
+        tahap = "muat tabel fact_penjualan"
         df_pj = sheets_bersih.get("penjualan", pd.DataFrame())
         _write_table_append(
             conn, "fact_penjualan", df_pj,
@@ -1104,6 +1116,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 7. fact_biaya
+        tahap = "muat tabel fact_biaya"
         df_biaya = sheets_bersih.get("biaya", pd.DataFrame())
         _write_table_append(
             conn, "fact_biaya", df_biaya,
@@ -1111,6 +1124,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 8. fact_opname
+        tahap = "muat tabel fact_opname"
         df_opname = sheets_bersih.get("stock_opname", pd.DataFrame())
         _write_table_append(
             conn, "fact_opname", df_opname,
@@ -1121,6 +1135,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 9. alokasi_config
+        tahap = "muat tabel alokasi_config"
         df_alokasi = sheets_bersih.get("alokasi_biaya", pd.DataFrame())
         _write_table_append(
             conn, "alokasi_config", df_alokasi,
@@ -1129,6 +1144,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 10. parameter
+        tahap = "muat tabel param"
         df_param = sheets_bersih.get("parameter", pd.DataFrame())
         param_dict = dict(DEFAULT_PARAMS)
         if not df_param.empty:
@@ -1142,6 +1158,7 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
         )
 
         # 11. laba_dilaporkan
+        tahap = "muat tabel laba_dilaporkan"
         df_laba = sheets_bersih.get("laba_dilaporkan", pd.DataFrame())
         _write_table_append(
             conn, "laba_dilaporkan", df_laba,
@@ -1149,7 +1166,12 @@ def load(sheets_bersih: Dict[str, pd.DataFrame], db_path: Path = DB_PATH) -> Non
             pk_cols=["periode", "lini"],
         )
 
+        tahap = "commit transaksi"
         commit_conn(conn)
+    except Exception as exc:
+        rollback_conn(conn)
+        logger.exception("Gagal memuat data ke database pada tahap '%s': %s", tahap, exc)
+        raise RuntimeError(f"Gagal pada tahap {tahap}: {exc}") from exc
     finally:
         close_conn(conn)
 
@@ -1163,7 +1185,9 @@ def get_params(db_path: Path = DB_PATH) -> dict:
         for k, v in rows:
             res[k] = v
         return res
-    except Exception:
+    except Exception as exc:
+        rollback_conn(conn)
+        logger.warning("Gagal membaca parameter dari database: %s", exc)
         return dict(DEFAULT_PARAMS)
     finally:
         close_conn(conn)
@@ -1183,6 +1207,10 @@ def reset_db(db_path: Path = DB_PATH) -> None:
             exec_sql(conn, f"DROP TABLE IF EXISTS {t}")
         _inisialisasi_tabel(conn)
         commit_conn(conn)
+    except Exception as exc:
+        rollback_conn(conn)
+        logger.exception("Gagal mereset database: %s", exc)
+        raise
     finally:
         close_conn(conn)
 
@@ -1260,10 +1288,14 @@ def ambil_daftar_periode(db_path: Path = DB_PATH) -> List[str]:
                         p_str = str(p).strip()
                         if p_str and p_str.lower() not in ("none", "nan", "nat"):
                             periodes.add(p_str)
-                except Exception:
+                except Exception as exc:
+                    rollback_conn(conn)
+                    logger.warning("Gagal mengambil periode dari tabel %s: %s", tbl, exc)
                     continue
         return sorted(periodes)
-    except Exception:
+    except Exception as exc:
+        rollback_conn(conn)
+        logger.warning("Gagal mengambil daftar periode: %s", exc)
         return []
     finally:
         close_conn(conn)
@@ -1294,7 +1326,9 @@ def cek_dan_muat_state_sqlite(db_path: Path = DB_PATH) -> Dict[str, Any]:
             try:
                 row = fetchone_sql(conn, f"SELECT COUNT(*) FROM {tbl}")
                 return int(row[0]) if row else 0
-            except Exception:
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal menghitung baris tabel %s: %s", tbl, exc)
                 return 0
 
         jml_laba = _count("hasil_laba")
@@ -1317,6 +1351,7 @@ def cek_dan_muat_state_sqlite(db_path: Path = DB_PATH) -> Dict[str, Any]:
                 hasil["konsistensi_laba"] = bool(konsisten)
                 hasil["pesan_konsistensi"] = str(pesan_k or "")
             except Exception as e:
+                rollback_conn(conn)
                 logger.warning("Gagal menghitung ulang hasil rekonsiliasi saat auto-load: %s", e)
         elif "hasil_laba" in tables:
             try:
@@ -1332,11 +1367,13 @@ def cek_dan_muat_state_sqlite(db_path: Path = DB_PATH) -> Dict[str, Any]:
                         hasil["pesan_konsistensi"] = (
                             f"Selisih total laba antar metode perhitungan sebesar Rp {selisih:,.0f}."
                         )
-            except Exception:
-                pass
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal memeriksa konsistensi hasil_laba saat auto-load: %s", exc)
 
         hasil["data_siap"] = True
     except Exception as e:
+        rollback_conn(conn)
         logger.warning("Gagal memeriksa status database: %s", e)
         return hasil
     finally:

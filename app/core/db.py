@@ -156,6 +156,15 @@ def commit_conn(conn: Any) -> None:
         conn.commit()
 
 
+def rollback_conn(conn: Any) -> None:
+    """Rollback transaksi secara aman untuk sqlite3 maupun SQLAlchemy Connection."""
+    try:
+        if hasattr(conn, "rollback"):
+            conn.rollback()
+    except Exception:
+        pass
+
+
 def close_conn(conn: Any) -> None:
     """Tutup koneksi database secara aman."""
     try:
@@ -326,6 +335,8 @@ def list_tables(conn: Any) -> Set[str]:
 
 def ensure_column(conn: Any, table_name: str, col_name: str, col_type: str = "TEXT") -> None:
     """Tambahkan kolom bila belum ada (aman untuk SQLite dan PostgreSQL)."""
+    if table_name not in list_tables(conn):
+        return
     dialect = get_dialect(conn)
     if dialect == "postgresql":
         rows = fetchall_sql(

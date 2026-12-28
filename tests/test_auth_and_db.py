@@ -135,3 +135,81 @@ class TestLoginDanMenuAppTest:
             at.run()
             assert not at.exception
             assert at.session_state["authenticated"] is False
+
+
+class TestPostgresTransactionSafetyDanEmptyStateHTML:
+    """Uji regresi Bug 1 (PostgreSQL InFailedSqlTransaction) & Bug 2 (HTML Empty State)."""
+
+    def test_empty_state_html_tanpa_indentasi_code_block(self) -> None:
+        from app.core.ui_theme import render_empty_state
+
+        captured = []
+        with patch("app.core.ui_theme.st.markdown", side_effect=lambda body, **kw: captured.append((body, kw))):
+            render_empty_state()
+
+        assert len(captured) == 1
+        html, kw = captured[0]
+        assert kw.get("unsafe_allow_html") is True
+        assert '<div style="display: flex;' in html
+        # Tidak boleh ada baris kosong di dalam blok HTML <div> maupun baris berindentasi >=4 spasi setelah baris kosong
+        assert "\n\n" not in html
+        for ln in html.splitlines():
+            assert not ln.startswith("    "), f"Ditemukan baris HTML berindentasi >=4 spasi: {ln!r}"
+
+    def test_get_connection_dan_load_aman_dari_infailed_transaction(self, tmp_path: Path) -> None:
+        import sqlite3
+        import pandas as pd
+        from app.core import etl
+
+        class _StrictTxProxy:
+            """Simulasi perilaku PostgreSQL: error SQL meng-abort transaksi sampai rollback() dipanggil."""
+
+            def __init__(self, inner: sqlite3.Connection) -> None:
+                self._inner = inner
+                self.aborted = False
+                self.rollback_calls = 0
+
+            def execute(self, sql, *args, **kwargs):
+                if self.aborted:
+                    raise RuntimeError("InFailedSqlTransaction: current transaction is aborted")
+                try:
+                    return self._inner.execute(sql, *args, **kwargs)
+                except Exception:
+                    self.aborted = True
+                    raise
+
+            def commit(self):
+                if self.aborted:
+                    raise RuntimeError("InFailedSqlTransaction: cannot commit aborted transaction")
+                self._inner.commit()
+
+            def rollback(self):
+                self._inner.rollback()
+                self.aborted = False
+                self.rollback_calls += 1
+
+            def close(self):
+                self._inner.close()
+
+            def __getattr__(self, item):
+                return getattr(self._inner, item)
+
+        db_file = tmp_path / "strict_pg_sim.db"
+        raw_conn = sqlite3.connect(str(db_file))
+        proxy = _StrictTxProxy(raw_conn)
+
+        with patch("app.core.etl._db_get_connection", return_value=proxy):
+            conn = etl.get_connection(db_file)
+            assert proxy.aborted is False
+            # Pastikan DROP TABLE IF EXISTS dim_item langsung berhasil tanpa InFailedSqlTransaction
+            conn.execute("DROP TABLE IF EXISTS dim_item")
+            conn.close()
+
+        # Uji juga run_etl penuh pada database kosong memakai data template sederhana
+        from app.templates.make_template_sederhana import buat_template_sederhana_excel
+
+        excel_bytes = buat_template_sederhana_excel()
+        sukses, pesan, total_rows = etl.run_etl(excel_bytes, db_file)
+        assert sukses is True, pesan
+        assert total_rows > 0
+        assert isinstance(pd.read_excel, object)

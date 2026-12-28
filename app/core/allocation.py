@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 
-from app.core.db import borrow_connection, commit_conn, exec_sql, read_sql_df
+from app.core.db import borrow_connection, commit_conn, exec_sql, list_tables, read_sql_df, rollback_conn
 
 logger = logging.getLogger(__name__)
 
@@ -31,10 +31,13 @@ def alokasikan_biaya(db_or_conn: Any) -> List[Dict]:
     hasil: List[Dict] = []
 
     with borrow_connection(db_or_conn) as conn:
+        tables = list_tables(conn)
         # Baca fact_biaya
         try:
-            df_biaya = read_sql_df("SELECT * FROM fact_biaya", conn)
-        except Exception:
+            df_biaya = read_sql_df("SELECT * FROM fact_biaya", conn) if "fact_biaya" in tables else pd.DataFrame()
+        except Exception as exc:
+            rollback_conn(conn)
+            logger.warning("Gagal membaca fact_biaya pada alokasi biaya: %s", exc)
             df_biaya = pd.DataFrame()
 
         if df_biaya.empty or "lini_penanggung" not in df_biaya.columns:
@@ -47,12 +50,15 @@ def alokasikan_biaya(db_or_conn: Any) -> List[Dict]:
         # Baca alokasi_config / alokasi_biaya
         df_cfg = pd.DataFrame()
         for tbl in ["alokasi_config", "alokasi_biaya"]:
+            if tbl not in tables:
+                continue
             try:
                 df_cfg = read_sql_df(f"SELECT * FROM {tbl}", conn)
                 if not df_cfg.empty:
                     break
-            except Exception:
-                pass
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal membaca tabel konfigurasi alokasi %s: %s", tbl, exc)
 
         cfg_dict: Dict[str, dict] = {}
         if not df_cfg.empty and "jenis_biaya" in df_cfg.columns:
@@ -69,8 +75,10 @@ def alokasikan_biaya(db_or_conn: Any) -> List[Dict]:
 
         # Baca fact_penjualan untuk proporsi pendapatan jika dibutuhkan
         try:
-            df_pj = read_sql_df("SELECT * FROM fact_penjualan", conn)
-        except Exception:
+            df_pj = read_sql_df("SELECT * FROM fact_penjualan", conn) if "fact_penjualan" in tables else pd.DataFrame()
+        except Exception as exc:
+            rollback_conn(conn)
+            logger.warning("Gagal membaca fact_penjualan pada alokasi biaya: %s", exc)
             df_pj = pd.DataFrame()
 
         # Kelompokkan biaya bersama per periode dan jenis_biaya
@@ -151,7 +159,7 @@ def alokasikan_biaya(db_or_conn: Any) -> List[Dict]:
                 })
 
         # Simpan ke tabel hasil_alokasi
-        if hasil:
+        if hasil and "hasil_alokasi" in tables:
             try:
                 exec_sql(conn, "DELETE FROM hasil_alokasi")
                 for h in hasil:
@@ -166,8 +174,9 @@ def alokasikan_biaya(db_or_conn: Any) -> List[Dict]:
                         (h["periode"], h["jenis_biaya"], h["lini"], h["nilai_alokasi"]),
                     )
                 commit_conn(conn)
-            except Exception:
-                pass
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal menyimpan hasil_alokasi ke database: %s", exc)
 
     return hasil
 
@@ -186,7 +195,9 @@ def hitung_pendapatan_per_lini_per_periode(conn: Any) -> pd.DataFrame:
     """
     try:
         return read_sql_df(query, conn)
-    except Exception:
+    except Exception as exc:
+        rollback_conn(conn)
+        logger.warning("Gagal menghitung pendapatan per lini per periode: %s", exc)
         return pd.DataFrame(columns=["periode", "lini", "pendapatan_eksternal"])
 
 

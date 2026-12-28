@@ -20,6 +20,7 @@ from app.core.etl import DB_PATH, get_connection
 from app.core.formatting import format_persen, format_rupiah, format_tanggal, warna_lini
 from app.core.ui_theme import (
     apply_plotly_theme,
+    clean_html,
     get_theme_tokens,
     render_empty_state,
     render_kpi_card,
@@ -151,23 +152,14 @@ def _render_kartu(lini: str, laba_df, anomali_df, stok_df, dual_df):
     n_masalah = int(anomali_df[anomali_df["lini"] == lini].shape[0]) if not anomali_df.empty else 0
 
     st.markdown(
-        f"""
-        <div style="
-            background: {tok['bg_card']};
-            border: 1px solid {tok['border']};
-            border-left: 5px solid {warna};
-            border-radius: 10px;
-            padding: 14px 20px;
-            margin: 10px 0 16px 0;
-        ">
-            <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: {tok['text_muted']};">
-                Profil Lini Usaha
+        clean_html(
+            f"""
+            <div style="background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-left: 5px solid {warna}; border-radius: 10px; padding: 14px 20px; margin: 10px 0 16px 0;">
+                <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: {tok['text_muted']};">Profil Lini Usaha</div>
+                <div style="font-size: 1.35rem; font-weight: 700; color: {warna}; margin-top: 2px;">Lini {lini}</div>
             </div>
-            <div style="font-size: 1.35rem; font-weight: 700; color: {warna}; margin-top: 2px;">
-                Lini {lini}
-            </div>
-        </div>
-        """,
+            """
+        ),
         unsafe_allow_html=True,
     )
 

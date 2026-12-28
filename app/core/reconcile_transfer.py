@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 
-from app.core.db import borrow_connection, commit_conn, exec_sql, fetchall_sql, fetchone_sql, read_sql_df
+from app.core.db import borrow_connection, commit_conn, exec_sql, fetchall_sql, fetchone_sql, list_tables, read_sql_df, rollback_conn
 from app.core.reconcile_stock import hitung_biaya_rata_tertimbang
 
 logger = logging.getLogger(__name__)
@@ -26,20 +26,28 @@ def rekonsiliasi_transfer(db_or_conn: Any) -> List[Dict]:
     anomali_list: List[Dict] = []
 
     with borrow_connection(db_or_conn) as conn:
+        tables = list_tables(conn)
         # Baca parameter
         params = {}
-        try:
-            params = dict(fetchall_sql(conn, "SELECT parameter, nilai FROM param"))
-        except Exception:
-            pass
+        if "param" in tables:
+            try:
+                params = dict(fetchall_sql(conn, "SELECT parameter, nilai FROM param"))
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal membaca parameter pada rekonsiliasi transfer: %s", exc)
 
         tol_hari = int(float(params.get("toleransi_tanggal_transfer_hari", 1)))
         tol_qty_persen = float(params.get("toleransi_qty_transfer_persen", 0.0))
 
         # Baca fact_transfer
-        try:
-            df_trf = read_sql_df("SELECT * FROM fact_transfer ORDER BY tanggal, _row", conn)
-        except Exception:
+        if "fact_transfer" in tables:
+            try:
+                df_trf = read_sql_df("SELECT * FROM fact_transfer ORDER BY tanggal, _row", conn)
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal membaca fact_transfer: %s", exc)
+                df_trf = pd.DataFrame()
+        else:
             df_trf = pd.DataFrame()
 
         if not df_trf.empty and "sisi" in df_trf.columns:
@@ -172,20 +180,25 @@ def rekonsiliasi_transfer(db_or_conn: Any) -> List[Dict]:
                     })
 
         # Pemeriksaan silang: total PAKAI_INTERNAL lintas lini (fact_stok) == total transfer KELUAR (fact_transfer)
-        try:
-            df_pi = read_sql_df(
-                """
-                SELECT periode, id_item, SUM(COALESCE(qty_dasar, 0)) AS qty_pi,
-                       GROUP_CONCAT(_row, '|') AS rows_pi
-                FROM fact_stok
-                WHERE UPPER(jenis_transaksi) = 'PAKAI_INTERNAL'
-                  AND TRIM(COALESCE(lini_tujuan, '')) != ''
-                  AND UPPER(TRIM(lini_tujuan)) != UPPER(TRIM(COALESCE(lini, '')))
-                GROUP BY periode, id_item
-                """,
-                conn,
-            )
-        except Exception:
+        if "fact_stok" in tables:
+            try:
+                df_pi = read_sql_df(
+                    """
+                    SELECT periode, id_item, SUM(COALESCE(qty_dasar, 0)) AS qty_pi,
+                           GROUP_CONCAT(_row, '|') AS rows_pi
+                    FROM fact_stok
+                    WHERE UPPER(jenis_transaksi) = 'PAKAI_INTERNAL'
+                      AND TRIM(COALESCE(lini_tujuan, '')) != ''
+                      AND UPPER(TRIM(lini_tujuan)) != UPPER(TRIM(COALESCE(lini, '')))
+                    GROUP BY periode, id_item
+                    """,
+                    conn,
+                )
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal memeriksa silang PAKAI_INTERNAL di fact_stok: %s", exc)
+                df_pi = pd.DataFrame()
+        else:
             df_pi = pd.DataFrame()
 
         if not df_pi.empty:
@@ -242,42 +255,44 @@ def rekonsiliasi_transfer(db_or_conn: Any) -> List[Dict]:
                     })
 
         # Simpan ke hasil_anomali di database
-        try:
-            for a in anomali_list:
-                exec_sql(
-                    conn,
-                    """
-                    INSERT INTO hasil_anomali (
-                        jenis, tingkat, id_item, nama_item, lini, periode, periode_awal, periode_akhir,
-                        stok_awal, stok_teoritis, stok_fisik, selisih, selisih_stok,
-                        nilai_rp, nilai_selisih_rp, keterangan, sheet, _row, rows_terkait
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        a["jenis"],
-                        a["tingkat"],
-                        a["id_item"],
-                        a.get("nama_item", a["id_item"]),
-                        a.get("lini", ""),
-                        str(a.get("periode", a.get("tanggal", ""))[:7]),
-                        a.get("tanggal", ""),
-                        a.get("tanggal", ""),
-                        a.get("stok_awal", 0.0),
-                        a.get("stok_teoritis", 0.0),
-                        a.get("stok_fisik"),
-                        a.get("selisih", 0.0),
-                        a.get("selisih_stok", 0.0),
-                        a.get("nilai_rp", 0.0),
-                        a.get("nilai_selisih_rp", 0.0),
-                        a.get("keterangan", ""),
-                        a.get("sheet", ""),
-                        str(a.get("_row", "")),
-                        json.dumps(a.get("rows_terkait", [])),
-                    ),
-                )
-            commit_conn(conn)
-        except Exception:
-            pass
+        if "hasil_anomali" in tables:
+            try:
+                for a in anomali_list:
+                    exec_sql(
+                        conn,
+                        """
+                        INSERT INTO hasil_anomali (
+                            jenis, tingkat, id_item, nama_item, lini, periode, periode_awal, periode_akhir,
+                            stok_awal, stok_teoritis, stok_fisik, selisih, selisih_stok,
+                            nilai_rp, nilai_selisih_rp, keterangan, sheet, _row, rows_terkait
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            a["jenis"],
+                            a["tingkat"],
+                            a["id_item"],
+                            a.get("nama_item", a["id_item"]),
+                            a.get("lini", ""),
+                            str(a.get("periode", a.get("tanggal", ""))[:7]),
+                            a.get("tanggal", ""),
+                            a.get("tanggal", ""),
+                            a.get("stok_awal", 0.0),
+                            a.get("stok_teoritis", 0.0),
+                            a.get("stok_fisik"),
+                            a.get("selisih", 0.0),
+                            a.get("selisih_stok", 0.0),
+                            a.get("nilai_rp", 0.0),
+                            a.get("nilai_selisih_rp", 0.0),
+                            a.get("keterangan", ""),
+                            a.get("sheet", ""),
+                            str(a.get("_row", "")),
+                            json.dumps(a.get("rows_terkait", [])),
+                        ),
+                    )
+                commit_conn(conn)
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal menyimpan hasil_anomali transfer ke database: %s", exc)
 
     return anomali_list
 

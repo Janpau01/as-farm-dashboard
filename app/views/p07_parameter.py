@@ -15,7 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.core.allocation import jalankan_alokasi
-from app.core.db import close_conn, commit_conn, exec_sql, read_sql_df, write_df
+from app.core.db import close_conn, commit_conn, exec_sql, read_sql_df, rollback_conn, write_df
 from app.core.etl import DB_PATH, get_connection
 from app.core.formatting import format_rupiah
 from app.core.profit import jalankan_hitung_laba
@@ -54,6 +54,9 @@ def _simpan_param(param_dict: dict) -> None:
                 (k, str(v)),
             )
         commit_conn(conn)
+    except Exception:
+        rollback_conn(conn)
+        raise
     finally:
         close_conn(conn)
 
@@ -64,6 +67,9 @@ def _simpan_alokasi_config(df: pd.DataFrame) -> None:
         exec_sql(conn, "DELETE FROM alokasi_config")
         write_df(df, "alokasi_config", conn, if_exists="append")
         commit_conn(conn)
+    except Exception:
+        rollback_conn(conn)
+        raise
     finally:
         close_conn(conn)
 
@@ -209,17 +215,16 @@ def render(embedded: bool = False):
 
         with st.spinner("Sedang menghitung ulang seluruh data..."):
             conn2 = get_connection(DB_PATH)
-            exec_sql(conn2, "DELETE FROM hasil_anomali")
-            exec_sql(conn2, "DELETE FROM hasil_laba")
-            exec_sql(conn2, "DELETE FROM hasil_alokasi")
-            commit_conn(conn2)
-
             try:
+                exec_sql(conn2, "DELETE FROM hasil_anomali")
+                exec_sql(conn2, "DELETE FROM hasil_laba")
+                exec_sql(conn2, "DELETE FROM hasil_alokasi")
+                commit_conn(conn2)
+
                 n_stok = jalankan_rekonsiliasi_stok(conn2)
                 n_tr = jalankan_rekonsiliasi_transfer(conn2)
                 n_al = jalankan_alokasi(conn2)
                 konsisten, pesan_k = jalankan_hitung_laba(conn2)
-                close_conn(conn2)
 
                 st.session_state["konsistensi_laba"] = konsisten
                 st.session_state["pesan_konsistensi"] = pesan_k
@@ -229,8 +234,10 @@ def render(embedded: bool = False):
                 st.cache_data.clear()
                 st.rerun()
             except Exception as e:
-                close_conn(conn2)
+                rollback_conn(conn2)
                 st.error(f"Gagal menghitung ulang: {e}")
+            finally:
+                close_conn(conn2)
 
     st.markdown("---")
     st.markdown("#### Simulasi Perubahan Keuntungan (Harga Modal vs Harga Pasar)")

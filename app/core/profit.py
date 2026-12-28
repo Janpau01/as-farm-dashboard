@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from app.core.allocation import alokasikan_biaya
-from app.core.db import borrow_connection, commit_conn, exec_sql, fetchall_sql, fetchone_sql, read_sql_df
+from app.core.db import borrow_connection, commit_conn, exec_sql, fetchall_sql, fetchone_sql, list_tables, read_sql_df, rollback_conn
 from app.core.reconcile_stock import hitung_biaya_rata_tertimbang
 
 logger = logging.getLogger(__name__)
@@ -33,8 +33,9 @@ def _get_harga_pasar(conn: Any, id_item: str, periode: str, default_pasar: float
         row = fetchone_sql(conn, query, (id_item, periode))
         if row and row[0] is not None:
             return float(row[0])
-    except Exception:
-        pass
+    except Exception as exc:
+        rollback_conn(conn)
+        logger.warning("Gagal mengambil harga pasar item %s (%s): %s", id_item, periode, exc)
     return default_pasar
 
 
@@ -53,72 +54,56 @@ def hitung_laba_per_lini(
     hasil: List[Dict] = []
 
     with borrow_connection(db_or_conn) as conn:
+        tables = list_tables(conn)
+
+        def _safe_df(table_name: str, sql: str) -> pd.DataFrame:
+            if table_name not in tables:
+                return pd.DataFrame()
+            try:
+                return read_sql_df(sql, conn)
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal membaca tabel %s di profit.py: %s", table_name, exc)
+                return pd.DataFrame()
+
         # Baca parameter
         params = {}
-        try:
-            params = dict(fetchall_sql(conn, "SELECT parameter, nilai FROM param"))
-        except Exception:
-            pass
+        if "param" in tables:
+            try:
+                params = dict(fetchall_sql(conn, "SELECT parameter, nilai FROM param"))
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal membaca tabel param: %s", exc)
 
         hitung_kerugian = str(params.get("hitung_kerugian_selisih_stok", "ya")).strip().lower() == "ya"
         default_pasar = float(params.get("harga_transfer_pasar_default", 0.0))
 
         # Pastikan alokasi biaya sudah ada
         alokasikan_biaya(conn)
+        tables = list_tables(conn)
 
         # Ambil semua periode yang ada
         periodes: List[str] = []
         for tbl in ["fact_stok", "fact_penjualan", "fact_biaya", "fact_transfer"]:
+            if tbl not in tables:
+                continue
             try:
                 rows = fetchall_sql(conn, f"SELECT DISTINCT periode FROM {tbl} WHERE periode IS NOT NULL")
                 periodes.extend([r[0] for r in rows if r[0]])
-            except Exception:
-                pass
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal mengambil periode dari %s: %s", tbl, exc)
         unique_periodes = sorted(list(set(periodes)))
         if not unique_periodes:
             unique_periodes = ["2024-01"]
 
-        # Baca fact_penjualan
-        try:
-            df_pj = read_sql_df("SELECT * FROM fact_penjualan", conn)
-        except Exception:
-            df_pj = pd.DataFrame()
-
-        # Baca fact_transfer
-        try:
-            df_trf = read_sql_df("SELECT * FROM fact_transfer", conn)
-        except Exception:
-            df_trf = pd.DataFrame()
-
-        # Baca fact_biaya
-        try:
-            df_biaya = read_sql_df("SELECT * FROM fact_biaya", conn)
-        except Exception:
-            df_biaya = pd.DataFrame()
-
-        # Baca hasil_alokasi
-        try:
-            df_alokasi = read_sql_df("SELECT * FROM hasil_alokasi", conn)
-        except Exception:
-            df_alokasi = pd.DataFrame()
-
-        # Baca fact_stok untuk susut
-        try:
-            df_stok = read_sql_df("SELECT * FROM fact_stok", conn)
-        except Exception:
-            df_stok = pd.DataFrame()
-
-        # Baca laba_dilaporkan
-        try:
-            df_dilaporkan = read_sql_df("SELECT * FROM laba_dilaporkan", conn)
-        except Exception:
-            df_dilaporkan = pd.DataFrame()
-
-        # Baca hasil_anomali untuk kerugian selisih stok
-        try:
-            df_selisih = read_sql_df("SELECT * FROM hasil_anomali WHERE jenis = 'SELISIH_STOK'", conn)
-        except Exception:
-            df_selisih = pd.DataFrame()
+        df_pj = _safe_df("fact_penjualan", "SELECT * FROM fact_penjualan")
+        df_trf = _safe_df("fact_transfer", "SELECT * FROM fact_transfer")
+        df_biaya = _safe_df("fact_biaya", "SELECT * FROM fact_biaya")
+        df_alokasi = _safe_df("hasil_alokasi", "SELECT * FROM hasil_alokasi")
+        df_stok = _safe_df("fact_stok", "SELECT * FROM fact_stok")
+        df_dilaporkan = _safe_df("laba_dilaporkan", "SELECT * FROM laba_dilaporkan")
+        df_selisih = _safe_df("hasil_anomali", "SELECT * FROM hasil_anomali WHERE jenis = 'SELISIH_STOK'")
 
         # Hitung transfer internal per periode dan item
         # Transfer yang keluar dari lini asal bernilai sama persis dengan transfer yang masuk ke lini tujuan
@@ -289,7 +274,7 @@ def hitung_laba_per_lini(
                 })
 
         # Simpan ke tabel hasil_laba
-        if hasil:
+        if hasil and "hasil_laba" in tables:
             try:
                 for h in hasil:
                     exec_sql(
@@ -322,8 +307,9 @@ def hitung_laba_per_lini(
                         ),
                     )
                 commit_conn(conn)
-            except Exception:
-                pass
+            except Exception as exc:
+                rollback_conn(conn)
+                logger.warning("Gagal menyimpan hasil_laba ke database: %s", exc)
 
     return hasil
 
@@ -369,7 +355,9 @@ def hitung_selisih_laba(conn: Any) -> pd.DataFrame:
             "SELECT lini, periode, skenario, laba_dilaporkan, laba_rekonsiliasi, selisih_laba FROM hasil_laba",
             conn,
         )
-    except Exception:
+    except Exception as exc:
+        rollback_conn(conn)
+        logger.warning("Gagal membaca selisih laba: %s", exc)
         return pd.DataFrame()
 
 
@@ -387,8 +375,9 @@ def hitung_sensitivitas_alokasi(conn: Any) -> pd.DataFrame:
                     "periode": r["periode"],
                     "laba_rekonsiliasi": r["laba_rekonsiliasi"],
                 })
-        except Exception:
-            pass
+        except Exception as exc:
+            rollback_conn(conn)
+            logger.warning("Gagal menghitung sensitivitas alokasi (%s): %s", kunci, exc)
     return pd.DataFrame(rows)
 
 
