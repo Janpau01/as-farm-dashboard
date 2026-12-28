@@ -1,0 +1,26 @@
+# Python & Environment
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets & Credentials (WAJIB diabaikan agar tidak bocor ke GitHub)
+.streamlit/secrets.toml
+.env
+*.env
+
+# Local SQLite Databases
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.sqlite
+data/*.sqlite3
+
+# OS / IDE Artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

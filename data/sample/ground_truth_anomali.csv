@@ -1,0 +1,37 @@
+jenis,tipe_anomali,sheet,_row,id_item,keterangan
+A,SELISIH_STOK,stock_opname,12,AYM001,Selisih stok fisik (62.0) vs teoretis (50.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,23,AYM002,Selisih stok fisik (38.0) vs teoretis (50.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,15,TEL001,Selisih stok fisik (7500.0) vs teoretis (6000.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,26,TEL002,Selisih stok fisik (8844.0) vs teoretis (11792.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,18,PAK001,Selisih stok fisik (7554.0) vs teoretis (6043.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,29,PAK002,Selisih stok fisik (6881.0) vs teoretis (9175.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,20,VIT001,Selisih stok fisik (428.0) vs teoretis (342.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,31,VIT002,Selisih stok fisik (326.0) vs teoretis (435.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,12,AYM001,Selisih stok fisik (78.0) vs teoretis (62.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,25,TEL001,Selisih stok fisik (4500.0) vs teoretis (6000.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,18,PAK001,Selisih stok fisik (9442.0) vs teoretis (7554.0) melebihi toleransi
+A,SELISIH_STOK,stock_opname,30,VIT001,Selisih stok fisik (256.0) vs teoretis (342.0) melebihi toleransi
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,74,PAK001,[B1] KELUAR qty=150 tanpa pasangan MASUK (ref=TRFB1-387209)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,75,PAK002,[B1] KELUAR qty=200 tanpa pasangan MASUK (ref=TRFB1-074766)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,76,VIT001,[B1] KELUAR qty=12 tanpa pasangan MASUK (ref=TRFB1-470263)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,77,VIT002,[B1] KELUAR qty=8 tanpa pasangan MASUK (ref=TRFB1-545473)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,78,PAK001,[B1] KELUAR qty=180 tanpa pasangan MASUK (ref=TRFB1-722111)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,79,VIT002,[B1] KELUAR qty=15 tanpa pasangan MASUK (ref=TRFB1-571247)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,80,PAK001,[B2] Transfer KELUAR=220 vs MASUK=180 qty beda (ref=TRFB2-952112)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,82,PAK002,[B2] Transfer KELUAR=250 vs MASUK=200 qty beda (ref=TRFB2-105295)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,84,VIT001,[B2] Transfer KELUAR=15 vs MASUK=10 qty beda (ref=TRFB2-618485)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,86,VIT002,[B2] Transfer KELUAR=20 vs MASUK=14 qty beda (ref=TRFB2-441094)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,88,PAK002,[B2] Transfer KELUAR=300 vs MASUK=240 qty beda (ref=TRFB2-840601)
+B,TRANSFER_TIDAK_COCOK,transfer_antar_lini,90,VIT001,[B2] Transfer KELUAR=18 vs MASUK=12 qty beda (ref=TRFB2-539176)
+C,MIXED_INVENTORY,transaksi_stok,65,PAK001,Item PAK001 dicatat di lini AYAM
+C,MIXED_INVENTORY,transaksi_stok,66,VIT002,Item VIT002 dicatat di lini TELUR
+C,MIXED_INVENTORY,transaksi_stok,67,TEL001,Item TEL001 dicatat di lini AYAM
+C,MIXED_INVENTORY,transaksi_stok,68,AYM001,Item AYM001 dicatat di lini PAKAN
+C,MIXED_INVENTORY,transaksi_stok,69,AYM003,JUAL 99999 melebihi stok -> saldo berjalan negatif
+C,MIXED_INVENTORY,transaksi_stok,70,TEL003,JUAL 99999 melebihi stok -> saldo berjalan negatif
+C,MIXED_INVENTORY,transaksi_stok,71,VIT001,JUAL 99999 melebihi stok -> saldo berjalan negatif
+C,MIXED_INVENTORY,transaksi_stok,72,PAK002,JUAL 99999 melebihi stok -> saldo berjalan negatif
+C,MIXED_INVENTORY,transaksi_stok,73,AYM001,Kategori berbeda: PRODUKSI
+C,MIXED_INVENTORY,transaksi_stok,74,TEL002,Kategori berbeda: SAPRONAK
+C,MIXED_INVENTORY,transaksi_stok,75,PAK001,Kategori berbeda: TERNAK
+C,MIXED_INVENTORY,transaksi_stok,76,VIT002,Kategori berbeda: PRODUKSI
