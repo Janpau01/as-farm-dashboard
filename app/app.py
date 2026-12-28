@@ -202,14 +202,15 @@ halaman = [
     st.Page(render_kelola_data, title="Kelola Data & Pengaturan", url_path="kelola-data", default=not data_ada),
 ]
 
-pg = st.navigation(halaman)
+pg = st.navigation(halaman, position="hidden")
 
 # ─── Sidebar Bersih ──────────────────────────────────────────────────────────
 with st.sidebar:
+    # 1. Brand paling atas
     st.markdown(
         clean_html(
             f"""
-            <div style="padding: 4px 0 14px 0; border-bottom: 1px solid {tok['border']}; margin-bottom: 14px;">
+            <div style="padding: 2px 0 12px 0; border-bottom: 1px solid {tok['border']}; margin-bottom: 10px;">
                 <div style="font-size: 1.35rem; font-weight: 800; color: {tok['accent']}; letter-spacing: 0.02em;">A&amp;S FARM</div>
                 <div style="font-size: 0.8rem; color: {tok['text_muted']}; font-weight: 500; margin-top: 2px;">Sistem Manajemen &amp; Audit Usaha</div>
             </div>
@@ -218,21 +219,13 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
-    # Kontrol Tema Tampilan (Light / Dark Mode)
-    tema_pilihan = st.segmented_control(
-        "Tema Tampilan",
-        options=["Terang", "Gelap"],
-        default=st.session_state.get("tema_tampilan", "Terang"),
-        key="tema_tampilan_widget",
-        width="stretch",
-    )
-    if tema_pilihan in ("Terang", "Gelap") and tema_pilihan != st.session_state.get("tema_tampilan"):
-        st.session_state["tema_tampilan"] = tema_pilihan
-        st.rerun()
+    # 2. Daftar menu navigasi tepat di bawah brand
+    for p in halaman:
+        st.page_link(p, label=p.title, width="stretch")
 
     st.markdown("---")
 
-    # Filter Periode & Lini di bagian bawah sidebar
+    # 3. Filter Periode & Lini
     if st.session_state.get("data_siap"):
         try:
             periodes = st.session_state.get("daftar_periode_db")
@@ -241,11 +234,11 @@ with st.sidebar:
                 st.session_state["daftar_periode_db"] = periodes
 
             st.markdown(
-                f"""
-                <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; color: {tok['text_muted']}; letter-spacing: 0.05em; margin-bottom: 6px;">
-                    Filter Periode &amp; Lini
-                </div>
-                """,
+                clean_html(
+                    f"""
+                    <div style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; color: {tok['text_muted']}; letter-spacing: 0.05em; margin-bottom: 6px;">Filter Periode &amp; Lini</div>
+                    """
+                ),
                 unsafe_allow_html=True,
             )
 
@@ -293,31 +286,42 @@ with st.sidebar:
             st.warning(f"Filter tidak dapat dimuat: {e}")
 
         st.markdown(
-            f"""
-            <div style="margin-top: 12px; padding: 9px 12px; background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-left: 3px solid {tok['accent']}; border-radius: 6px; font-size: 0.8rem; color: {tok['text_primary']}; font-weight: 600;">
-                [Terhubung] Data usaha siap
-            </div>
-            """,
+            clean_html(
+                f"""
+                <div style="margin-top: 10px; padding: 9px 12px; background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-left: 3px solid {tok['accent']}; border-radius: 6px; font-size: 0.8rem; color: {tok['text_primary']}; font-weight: 600;">[Terhubung] Data usaha siap</div>
+                """
+            ),
             unsafe_allow_html=True,
         )
     else:
         st.markdown(
-            f"""
-            <div style="padding: 12px; background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-radius: 8px; font-size: 0.82rem; color: {tok['text_muted']};">
-                [Belum Ada Data] Unggah berkas Excel pada menu <b>Kelola Data &amp; Pengaturan</b>.
-            </div>
-            """,
+            clean_html(
+                f"""
+                <div style="padding: 10px 12px; background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-radius: 8px; font-size: 0.82rem; color: {tok['text_muted']};">Unggah berkas Excel pada menu <b>Kelola Data &amp; Pengaturan</b>.</div>
+                """
+            ),
             unsafe_allow_html=True,
         )
 
+    # 4. Pengaturan ringkas & info pengguna di bagian bawah sidebar
     st.markdown("---")
+    mode_gelap_aktif = st.toggle(
+        "Mode Gelap",
+        value=(st.session_state.get("tema_tampilan", "Terang") == "Gelap"),
+        key="tema_gelap_toggle",
+    )
+    tema_baru = "Gelap" if mode_gelap_aktif else "Terang"
+    if tema_baru != st.session_state.get("tema_tampilan"):
+        st.session_state["tema_tampilan"] = tema_baru
+        st.rerun()
+
     mode_db_label = "Supabase PostgreSQL" if is_postgres_mode(DB_PATH) else "SQLite Lokal"
     auth_name = st.session_state.get("auth_name") or st.session_state.get("auth_user") or "Pengguna"
     auth_user = st.session_state.get("auth_user") or ""
     st.markdown(
         clean_html(
             f"""
-            <div style="padding: 10px 12px; background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-radius: 8px; margin-bottom: 10px;">
+            <div style="padding: 10px 12px; background: {tok['bg_card']}; border: 1px solid {tok['border']}; border-radius: 8px; margin-top: 6px; margin-bottom: 10px;">
                 <div style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: {tok['text_muted']}; letter-spacing: 0.04em;">Pengguna Aktif</div>
                 <div style="font-size: 0.88rem; font-weight: 700; color: {tok['text_primary']}; margin-top: 2px;">{auth_name}</div>
                 <div style="font-size: 0.76rem; color: {tok['text_muted']}; margin-top: 2px;">@{auth_user} · {mode_db_label}</div>

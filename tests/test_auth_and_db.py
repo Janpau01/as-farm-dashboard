@@ -150,11 +150,38 @@ class TestPostgresTransactionSafetyDanEmptyStateHTML:
         assert len(captured) == 1
         html, kw = captured[0]
         assert kw.get("unsafe_allow_html") is True
-        assert '<div style="display: flex;' in html
-        # Tidak boleh ada baris kosong di dalam blok HTML <div> maupun baris berindentasi >=4 spasi setelah baris kosong
+        assert "Belum Ada Data yang Diproses" in html
+        assert "Kelola Data" in html
+        for forbidden in ("Langkah 1", "Langkah 2", "Langkah 3", "[Belum Ada Data]"):
+            assert forbidden not in html
+        # Tidak boleh ada baris kosong di dalam blok HTML maupun baris berindentasi >=4 spasi
         assert "\n\n" not in html
         for ln in html.splitlines():
             assert not ln.startswith("    "), f"Ditemukan baris HTML berindentasi >=4 spasi: {ln!r}"
+
+    def test_urutan_sidebar_dan_toggle_tema_ringkas(self) -> None:
+        with patch("app.core.db._safe_get_secret_section", return_value={}), patch(
+            "app.core.auth._safe_get_secret_section", return_value={}
+        ):
+            at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=20)
+            at.run()
+            at.text_input(key="login_username").set_value("admin")
+            at.text_input(key="login_password").set_value("admin123")
+            at.button[0].click()
+            at.run()
+            assert not at.exception
+            assert at.session_state["authenticated"] is True
+
+            # Brand harus muncul di markdown sidebar pertama sebelum filter/footer
+            sidebar_mds = [m.value for m in at.sidebar.markdown]
+            assert any("A&amp;S FARM" in v for v in sidebar_mds)
+            assert "A&amp;S FARM" in sidebar_mds[0]
+            # Pengaturan tema ringkas berada di sidebar bawah sebagai toggle Mode Gelap
+            toggles = [t for t in at.sidebar.toggle if t.label == "Mode Gelap"]
+            assert len(toggles) == 1
+            toggles[0].set_value(True).run()
+            assert not at.exception
+            assert at.session_state["tema_tampilan"] == "Gelap"
 
     def test_get_connection_dan_load_aman_dari_infailed_transaction(self, tmp_path: Path) -> None:
         import sqlite3
